@@ -261,24 +261,12 @@ export interface AssetUploadResult {
 
 class EventService {
   constructor() {
-    this.initDefaults();
-  }
-
-  private initDefaults() {
+    // Purge any legacy browser-local event caches so Firebase Firestore is 100% the sole source of truth
     try {
-      const localEvents = localStorage.getItem(STORAGE_KEYS.EVENTS);
-      if (!localEvents) {
-        localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify([DEFAULT_SUSTAINOVA_EVENT]));
-      }
-      if (!localStorage.getItem(STORAGE_KEYS.REGISTRATIONS)) {
-        localStorage.setItem(STORAGE_KEYS.REGISTRATIONS, JSON.stringify([]));
-      }
-      if (!localStorage.getItem(STORAGE_KEYS.ATTENDANCE)) {
-        localStorage.setItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify([]));
-      }
-    } catch (e) {
-      console.warn('[EventService] localStorage init fallback', e);
-    }
+      localStorage.removeItem(STORAGE_KEYS.EVENTS);
+      localStorage.removeItem(STORAGE_KEYS.REGISTRATIONS);
+      localStorage.removeItem(STORAGE_KEYS.ATTENDANCE);
+    } catch {}
   }
 
   // ==========================================
@@ -439,45 +427,32 @@ class EventService {
 
   public async getEvents(includeArchived = true): Promise<EventItem[]> {
     const db = getFirestoreDb();
-    if (db) {
-      try {
-        const snap = await getDocs(collection(db, 'events'));
-        if (!snap.empty) {
-          const events: EventItem[] = [];
-          snap.forEach(d => events.push(normalizeEventDoc(d.data(), d.id)));
-
-          const hasSustainova = events.some(e => e.id === 'sustainova-2026' || e.slug === 'sustainova');
-          if (!hasSustainova) {
-            events.unshift(DEFAULT_SUSTAINOVA_EVENT);
-            await setDoc(doc(db, 'events', DEFAULT_SUSTAINOVA_EVENT.id), sanitizeForFirestore(DEFAULT_SUSTAINOVA_EVENT));
-          }
-
-          events.sort((a, b) => {
-            if (a.id === 'sustainova-2026') return -1;
-            if (b.id === 'sustainova-2026') return 1;
-            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-          });
-
-          localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(events));
-          return includeArchived ? events : events.filter(e => !e.isArchived);
-        } else {
-          await setDoc(doc(db, 'events', DEFAULT_SUSTAINOVA_EVENT.id), sanitizeForFirestore(DEFAULT_SUSTAINOVA_EVENT));
-          localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify([DEFAULT_SUSTAINOVA_EVENT]));
-          return [DEFAULT_SUSTAINOVA_EVENT];
-        }
-      } catch (err) {
-        console.warn('[EventService] Firestore getEvents fallback:', err);
-      }
+    if (!db) {
+      throw new Error('Firebase Firestore connection is unavailable. Please check your internet connection.');
     }
 
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.EVENTS);
-      if (stored) {
-        const parsed = (JSON.parse(stored) as any[]).map(e => normalizeEventDoc(e));
-        if (parsed.length > 0) return includeArchived ? parsed : parsed.filter(e => !e.isArchived);
+    const snap = await getDocs(collection(db, 'events'));
+    if (!snap.empty) {
+      const events: EventItem[] = [];
+      snap.forEach(d => events.push(normalizeEventDoc(d.data(), d.id)));
+
+      const hasSustainova = events.some(e => e.id === 'sustainova-2026' || e.slug === 'sustainova');
+      if (!hasSustainova) {
+        events.unshift(DEFAULT_SUSTAINOVA_EVENT);
+        await setDoc(doc(db, 'events', DEFAULT_SUSTAINOVA_EVENT.id), sanitizeForFirestore(DEFAULT_SUSTAINOVA_EVENT));
       }
-    } catch {}
-    return [DEFAULT_SUSTAINOVA_EVENT];
+
+      events.sort((a, b) => {
+        if (a.id === 'sustainova-2026') return -1;
+        if (b.id === 'sustainova-2026') return 1;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+
+      return includeArchived ? events : events.filter(e => !e.isArchived);
+    } else {
+      await setDoc(doc(db, 'events', DEFAULT_SUSTAINOVA_EVENT.id), sanitizeForFirestore(DEFAULT_SUSTAINOVA_EVENT));
+      return [DEFAULT_SUSTAINOVA_EVENT];
+    }
   }
 
   public async getEventById(idOrSlug: string): Promise<EventItem | null> {
@@ -574,19 +549,8 @@ class EventService {
 
     try {
       await setDoc(docRef, firestorePayload, { merge: true });
-      // Read back from Firestore to verify persistence
       const verifySnap = await getDoc(docRef);
       const saved = verifySnap.exists() ? normalizeEventDoc(verifySnap.data(), verifySnap.id) : merged;
-
-      // Refresh local cache cleanly from Firestore-verified state
-      try {
-        const cached = await this.getEvents(true);
-        const idx = cached.findIndex(e => e.id === saved.id);
-        if (idx >= 0) cached[idx] = saved;
-        else cached.push(saved);
-        localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(cached));
-      } catch {}
-
       return saved;
     } catch (err: any) {
       console.error('[EventService] Firebase Firestore saveEvent error:', err);
@@ -662,15 +626,6 @@ class EventService {
       // 3. Delete the event document itself from Firebase Firestore
       await deleteDoc(doc(db, 'events', id));
 
-      // 4. Clean local cache
-      try {
-        const storedEvents = localStorage.getItem(STORAGE_KEYS.EVENTS);
-        if (storedEvents) {
-          const parsed = JSON.parse(storedEvents) as EventItem[];
-          localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(parsed.filter(e => e.id !== id)));
-        }
-      } catch {}
-
       return { success: true, deletedRegs, deletedAttendance };
     } catch (err: any) {
       console.error('[EventService] deleteEventPermanently error:', err);
@@ -701,7 +656,6 @@ class EventService {
               return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
             });
 
-            localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(events));
             callback(events);
           } else {
             callback([DEFAULT_SUSTAINOVA_EVENT]);
@@ -778,30 +732,17 @@ class EventService {
 
   public async getRegistrations(eventId?: string): Promise<EventRegistration[]> {
     const db = getFirestoreDb();
-    if (db) {
-      try {
-        const snap = await getDocs(collection(db, 'event_registrations'));
-        const list: EventRegistration[] = [];
-        snap.forEach(d => list.push(normalizeRegistrationDoc(d.data(), d.id)));
-        localStorage.setItem(STORAGE_KEYS.REGISTRATIONS, JSON.stringify(list));
-        if (eventId) {
-          return list.filter(r => recordBelongsToEvent(r.eventId, r.id, eventId));
-        }
-        return list;
-      } catch (err) {
-        console.warn('[EventService] Firestore getRegistrations fallback:', err);
-      }
+    if (!db) {
+      throw new Error('Firebase Firestore connection is unavailable.');
     }
 
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.REGISTRATIONS);
-      if (stored) {
-        const parsed = (JSON.parse(stored) as any[]).map(r => normalizeRegistrationDoc(r));
-        if (eventId) return parsed.filter(r => recordBelongsToEvent(r.eventId, r.id, eventId));
-        return parsed;
-      }
-    } catch {}
-    return [];
+    const snap = await getDocs(collection(db, 'event_registrations'));
+    const list: EventRegistration[] = [];
+    snap.forEach(d => list.push(normalizeRegistrationDoc(d.data(), d.id)));
+    if (eventId) {
+      return list.filter(r => recordBelongsToEvent(r.eventId, r.id, eventId));
+    }
+    return list;
   }
 
   public async getRegistrationForStudent(eventId: string, studentId: string): Promise<EventRegistration | null> {
@@ -1009,7 +950,6 @@ class EventService {
         (snap) => {
           const list: EventRegistration[] = [];
           snap.forEach(d => list.push(normalizeRegistrationDoc(d.data(), d.id)));
-          localStorage.setItem(STORAGE_KEYS.REGISTRATIONS, JSON.stringify(list));
           callback(list);
         },
         (err) => {
@@ -1080,28 +1020,17 @@ class EventService {
 
   public async getAttendance(eventId: string): Promise<EventAttendanceRecord[]> {
     const db = getFirestoreDb();
-    if (db) {
-      try {
-        const snap = await getDocs(collection(db, 'event_attendance'));
-        const list: EventAttendanceRecord[] = [];
-        snap.forEach(d => {
-          const rec = normalizeAttendanceDoc(d.data(), d.id);
-          if (recordBelongsToEvent(rec.eventId, d.id, eventId)) list.push(rec);
-        });
-        return list;
-      } catch (err) {
-        console.warn('[EventService] Firestore getAttendance fallback:', err);
-      }
+    if (!db) {
+      throw new Error('Firebase Firestore connection is unavailable.');
     }
 
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.ATTENDANCE);
-      if (stored) {
-        const parsed = (JSON.parse(stored) as any[]).map(a => normalizeAttendanceDoc(a));
-        return parsed.filter(a => recordBelongsToEvent(a.eventId, a.id, eventId));
-      }
-    } catch {}
-    return [];
+    const snap = await getDocs(collection(db, 'event_attendance'));
+    const list: EventAttendanceRecord[] = [];
+    snap.forEach(d => {
+      const rec = normalizeAttendanceDoc(d.data(), d.id);
+      if (recordBelongsToEvent(rec.eventId, d.id, eventId)) list.push(rec);
+    });
+    return list;
   }
 
   public async markAttendance(params: {
@@ -1205,7 +1134,6 @@ class EventService {
       return onSnapshot(collection(db, 'event_attendance'), (snap) => {
         const list: EventAttendanceRecord[] = [];
         snap.forEach(d => list.push(normalizeAttendanceDoc(d.data(), d.id)));
-        localStorage.setItem(STORAGE_KEYS.ATTENDANCE, JSON.stringify(list));
         callback(list);
       });
     } catch {
