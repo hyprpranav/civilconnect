@@ -36,20 +36,32 @@ export const App: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState(true);
 
-  // Dedicated Route Handler for SUSTAINOVA (/sustainova)
-  const [isSustainovaRoute, setIsSustainovaRoute] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      const p = window.location.pathname.toLowerCase();
-      return p === '/sustainova' || p.startsWith('/sustainova/');
+  // Dedicated Public Event Route Handler (/sustainova and /events/:slug)
+  const resolvePublicEventRoute = (pathname: string): string | null => {
+    const p = (pathname || '').toLowerCase().replace(/\/+$/, '');
+    if (p === '/sustainova') return 'sustainova-2026';
+    if (p.startsWith('/events/')) {
+      const slug = p.slice('/events/'.length).trim();
+      return slug || null;
     }
-    return false;
+    if (p.startsWith('/event/')) {
+      const slug = p.slice('/event/'.length).trim();
+      return slug || null;
+    }
+    return null;
+  };
+
+  const [publicEventRoute, setPublicEventRoute] = useState<string | null>(() => {
+    if (typeof window !== 'undefined') {
+      return resolvePublicEventRoute(window.location.pathname);
+    }
+    return null;
   });
 
   useEffect(() => {
     const handleRouteChange = () => {
       if (typeof window !== 'undefined') {
-        const p = window.location.pathname.toLowerCase();
-        setIsSustainovaRoute(p === '/sustainova' || p.startsWith('/sustainova/'));
+        setPublicEventRoute(resolvePublicEventRoute(window.location.pathname));
       }
     };
     window.addEventListener('popstate', handleRouteChange);
@@ -60,7 +72,7 @@ export const App: React.FC = () => {
     if (typeof window !== 'undefined' && window.history) {
       window.history.pushState({}, '', '/');
     }
-    setIsSustainovaRoute(false);
+    setPublicEventRoute(null);
   };
 
   useEffect(() => {
@@ -242,10 +254,11 @@ export const App: React.FC = () => {
     }
   };
 
-  // If on the dedicated /sustainova path, render SUSTAINOVA landing directly
-  if (isSustainovaRoute) {
+  // If on /sustainova or /events/:slug, render dedicated public event portal directly
+  if (publicEventRoute) {
     return (
       <SustainovaLandingPage
+        eventIdOrSlug={publicEventRoute}
         onNavigateHome={handleNavigateFromSustainovaToHome}
       />
     );

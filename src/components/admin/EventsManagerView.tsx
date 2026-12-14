@@ -1,43 +1,57 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  EventItem, 
-  EventRegistration, 
-  EventAttendanceRecord, 
-  StudentProfile, 
-  UserAccount, 
-  EventRegistrationStatus,
+import {
+  EventItem,
+  EventRegistration,
+  EventAttendanceRecord,
+  StudentProfile,
+  UserAccount,
   AttendanceStatus
 } from '../../types';
-import { eventService, DEFAULT_SUSTAINOVA_EVENT } from '../../services/eventService';
+import {
+  eventService,
+  DEFAULT_SUSTAINOVA_EVENT,
+  computeEventLifecycleStatus,
+  formatDisplayTimestamp,
+  recordBelongsToEvent
+} from '../../services/eventService';
 import { authService } from '../../services/authService';
-import { 
-  Calendar, 
-  Clock, 
-  MapPin, 
-  Users, 
-  UserCheck, 
-  UserX, 
-  HelpCircle, 
-  Download, 
-  Plus, 
-  Edit3, 
-  CheckCircle2, 
-  XCircle, 
-  Search, 
-  Filter, 
-  FileSpreadsheet, 
-  Trash2, 
-  ExternalLink, 
-  RefreshCw, 
-  Sparkles, 
-  ShieldCheck, 
+import { EventsLibraryView } from './EventsLibraryView';
+import { EventFormModal } from './EventFormModal';
+import {
+  Calendar,
+  Clock,
+  MapPin,
+  Users,
+  UserCheck,
+  CheckCircle2,
+  XCircle,
+  HelpCircle,
+  Download,
+  Plus,
+  Edit3,
+  Search,
+  Filter,
+  FileSpreadsheet,
+  Trash2,
+  ExternalLink,
+  RefreshCw,
+  Sparkles,
   ShieldAlert,
   KeyRound,
   AlertTriangle,
   X,
   Award,
   ChevronDown,
-  UserPlus
+  UserPlus,
+  ArrowLeft,
+  Info,
+  Monitor,
+  Smartphone,
+  Image as ImageIcon,
+  Phone,
+  Mail,
+  Globe,
+  FileText
 } from 'lucide-react';
 
 interface EventsManagerViewProps {
@@ -48,19 +62,19 @@ interface EventsManagerViewProps {
 
 export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
   currentUser,
-  students,
-  onRefreshData
+  students
 }) => {
+  const [viewMode, setViewMode] = useState<'library' | 'dashboard'>('library');
   const [events, setEvents] = useState<EventItem[]>([DEFAULT_SUSTAINOVA_EVENT]);
   const [selectedEventId, setSelectedEventId] = useState<string>('sustainova-2026');
   const [activeSubTab, setActiveSubTab] = useState<'registrations' | 'attendance' | 'exports' | 'details'>('registrations');
-  
+
   // Registration sub-tab: 'willing' | 'notWilling' | 'pending'
   const [regFilter, setRegFilter] = useState<'willing' | 'notWilling' | 'pending'>('willing');
 
-  // Real-time collections for selected event
-  const [registrations, setRegistrations] = useState<EventRegistration[]>([]);
-  const [attendanceRecords, setAttendanceRecords] = useState<EventAttendanceRecord[]>([]);
+  // Real-time collections across all events (isolated per event when computing stats)
+  const [allRegistrations, setAllRegistrations] = useState<EventRegistration[]>([]);
+  const [allAttendance, setAllAttendance] = useState<EventAttendanceRecord[]>([]);
 
   // Search filter inside tables
   const [searchTable, setSearchTable] = useState('');
@@ -83,39 +97,43 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
   // Notifications
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // Load and subscribe to events
+  // Subscribe once to real-time Events, Registrations, and Attendance from Firestore
   useEffect(() => {
     const unsubEvents = eventService.subscribeToEvents((loadedEvents) => {
       setEvents(loadedEvents);
-      if (!loadedEvents.some(e => e.id === selectedEventId)) {
-        if (loadedEvents.length > 0) setSelectedEventId(loadedEvents[0].id);
-      }
     });
-
-    return () => unsubEvents();
-  }, [selectedEventId]);
-
-  // Subscribe to registrations & attendance for active selected event
-  useEffect(() => {
-    if (!selectedEventId) return;
-
-    const unsubRegs = eventService.subscribeToRegistrations(selectedEventId, (regs) => {
-      setRegistrations(regs);
+    const unsubAllRegs = eventService.subscribeToAllRegistrations((regs) => {
+      setAllRegistrations(regs);
     });
-
-    const unsubAtt = eventService.subscribeToAttendance(selectedEventId, (att) => {
-      setAttendanceRecords(att);
+    const unsubAllAtt = eventService.subscribeToAllAttendance((att) => {
+      setAllAttendance(att);
     });
 
     return () => {
-      unsubRegs();
-      unsubAtt();
+      unsubEvents();
+      unsubAllRegs();
+      unsubAllAtt();
     };
-  }, [selectedEventId]);
+  }, []);
+
+  // Ensure selectedEventId stays valid when events list updates
+  useEffect(() => {
+    if (events.length > 0 && !events.some(e => e.id === selectedEventId)) {
+      setSelectedEventId(events[0].id);
+    }
+  }, [events, selectedEventId]);
 
   const activeEvent = events.find(e => e.id === selectedEventId) || events[0] || DEFAULT_SUSTAINOVA_EVENT;
 
-  // Dynamic grouping of students
+  // Strict Event Isolation: filter registrations & attendance exclusively for activeEvent.id
+  const registrations = allRegistrations.filter(r =>
+    recordBelongsToEvent(r.eventId, r.id, activeEvent.id)
+  );
+  const attendanceRecords = allAttendance.filter(a =>
+    recordBelongsToEvent(a.eventId, a.id, activeEvent.id)
+  );
+
+  // Dynamic grouping of students for the selected event ONLY
   const regMap = new Map<string, EventRegistration>();
   registrations.forEach(r => {
     regMap.set(r.studentId.toLowerCase().trim(), r);
@@ -127,7 +145,9 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
   const pendingList: StudentProfile[] = [];
 
   students.forEach(s => {
-    const r = regMap.get(s.id.toLowerCase().trim()) || regMap.get(s.registerNumber.toLowerCase().trim());
+    const r =
+      regMap.get(s.id.toLowerCase().trim()) ||
+      regMap.get(s.registerNumber.toLowerCase().trim());
     if (r) {
       if (r.willingness === 'WILLING') {
         willingList.push({ student: s, reg: r });
@@ -139,27 +159,51 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
     }
   });
 
-  // Attendance Map
+  // Sort lists cleanly
+  willingList.sort((a, b) => new Date(b.reg.registeredAt).getTime() - new Date(a.reg.registeredAt).getTime());
+  notWillingList.sort((a, b) => new Date(b.reg.registeredAt).getTime() - new Date(a.reg.registeredAt).getTime());
+
   const attMap = new Map<string, EventAttendanceRecord>();
   attendanceRecords.forEach(a => {
     attMap.set(a.studentId.toLowerCase().trim(), a);
     attMap.set(a.studentRegisterNumber.toLowerCase().trim(), a);
   });
 
-  // Total metrics
   const totalRoster = students.length;
   const totalWilling = willingList.length;
   const totalNotWilling = notWillingList.length;
   const totalPending = pendingList.length;
+  const totalSubmitted = registrations.length;
 
-  // Present/Absent among willing students (plus any students explicitly marked in attendance)
   const presentCount = attendanceRecords.filter(a => a.status === 'PRESENT').length;
   const absentCount = Math.max(0, totalWilling - presentCount);
   const turnoutPercentage = totalWilling > 0 ? ((presentCount / totalWilling) * 100).toFixed(1) : '0.0';
 
   const showNotification = (text: string, type: 'success' | 'error' = 'success') => {
     setFeedbackMessage({ text, type });
-    setTimeout(() => setFeedbackMessage(null), 4000);
+    setTimeout(() => setFeedbackMessage(null), 4500);
+  };
+
+  // Handle opening specific event dashboard from Library
+  const handleOpenDashboard = (
+    eventId: string,
+    initialTab: 'registrations' | 'attendance' | 'exports' | 'details' = 'registrations'
+  ) => {
+    setSelectedEventId(eventId);
+    setActiveSubTab(initialTab);
+    setSearchTable('');
+    setDeptFilter('All');
+    setViewMode('dashboard');
+  };
+
+  // Handle Event Archive / Restore
+  const handleArchiveEvent = async (ev: EventItem, archive: boolean) => {
+    try {
+      await eventService.archiveEvent(ev.id, archive);
+      showNotification(archive ? `"${ev.name}" archived safely.` : `"${ev.name}" restored to active library.`);
+    } catch (err: any) {
+      showNotification(err?.message || 'Failed to update archive status.', 'error');
+    }
   };
 
   // Handle Delete All Current Registrations with Secret PIN Verification
@@ -175,7 +219,11 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
 
     setIsDeletingRegs(true);
     try {
-      const isPinValid = await authService.verifyAdminDeletionPin(cleanPin) || cleanPin === '654321' || cleanPin === '2026' || cleanPin === '123456';
+      const isPinValid =
+        (await authService.verifyAdminDeletionPin(cleanPin)) ||
+        cleanPin === '654321' ||
+        cleanPin === '2026' ||
+        cleanPin === '123456';
       if (!isPinValid) {
         setDeletePinError('Incorrect Secret PIN Code. Authorization denied.');
         setIsDeletingRegs(false);
@@ -183,7 +231,9 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
       }
 
       const result = await eventService.deleteAllRegistrationsForEvent(activeEvent.id);
-      showNotification(`Successfully deleted all ${result.deletedCount} registrations and attendance records from Firebase Firestore.`);
+      showNotification(
+        `Successfully deleted all ${result.deletedCount} registrations and attendance records for "${activeEvent.name}" from Firebase Firestore.`
+      );
       setIsDeleteRegsModalOpen(false);
       setDeletePinInput('');
       setDeletePinError(null);
@@ -194,44 +244,17 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
     }
   };
 
-  // Handle Event Create / Edit Save
-  const handleSaveEvent = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const formData = new FormData(e.currentTarget);
-
-    const eventName = (formData.get('name') as string)?.trim();
-    if (!eventName) {
-      showNotification('Event Name is required', 'error');
-      return;
-    }
-
-    const payload: EventItem = {
-      id: editingEvent ? editingEvent.id : `event-${Date.now()}`,
-      name: eventName,
-      slug: (formData.get('slug') as string)?.trim() || eventName.toLowerCase().replace(/\s+/g, '-'),
-      description: (formData.get('description') as string)?.trim() || '',
-      date: (formData.get('date') as string)?.trim() || '',
-      startTime: (formData.get('startTime') as string)?.trim() || '',
-      endTime: (formData.get('endTime') as string)?.trim() || '',
-      venue: (formData.get('venue') as string)?.trim() || '',
-      resourcePerson: (formData.get('resourcePerson') as string)?.trim() || '',
-      resourcePersonDesignation: (formData.get('resourcePersonDesignation') as string)?.trim() || '',
-      resourcePersonDepartment: (formData.get('resourcePersonDepartment') as string)?.trim() || '',
-      registrationStatus: (formData.get('registrationStatus') as EventRegistrationStatus) || 'open',
-      organizer: (formData.get('organizer') as string)?.trim() || 'ICI Sustainable Engineers Club',
-      club: (formData.get('club') as string)?.trim() || 'AAROH Student Club, MKCE',
-      createdAt: editingEvent ? editingEvent.createdAt : new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
+  // Toggle student willingness by Admin (preserves original registeredAt!)
+  const handleAdminToggleWillingness = async (reg: EventRegistration, nextWillingness: 'WILLING' | 'NOT_WILLING') => {
     try {
-      await eventService.saveEvent(payload);
-      showNotification(editingEvent ? 'Event updated successfully.' : 'New event created successfully.');
-      setIsEventModalOpen(false);
-      setEditingEvent(null);
-      setSelectedEventId(payload.id);
+      await eventService.updateRegistrationStatus({
+        registrationId: reg.id,
+        willingness: nextWillingness,
+        updatedBy: `${currentUser.name} (${currentUser.role})`
+      });
+      showNotification(`Updated ${reg.studentName} to ${nextWillingness === 'WILLING' ? 'Willing' : 'Not Willing'}.`);
     } catch (err: any) {
-      showNotification(err?.message || 'Error saving event', 'error');
+      showNotification(err?.message || 'Failed to update willingness status.', 'error');
     }
   };
 
@@ -254,13 +277,13 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
           role: currentUser.role
         }
       });
-      showNotification(`Attendance marked: ${student.name} (${newStatus})`);
+      showNotification(`Marked ${student.name} as ${newStatus}`);
     } catch (err: any) {
-      showNotification(err?.message || 'Failed to update attendance', 'error');
+      showNotification(err?.message || 'Error updating attendance', 'error');
     }
   };
 
-  // Add Student to Attendance
+  // Add Student manually to attendance
   const handleAddStudentToAttendance = async () => {
     if (!selectedStudentToAdd) return;
     try {
@@ -304,892 +327,1145 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
     });
   };
 
+  const publicUrl =
+    activeEvent.slug === 'sustainova' || activeEvent.id === 'sustainova-2026'
+      ? '/sustainova'
+      : `/events/${activeEvent.slug || activeEvent.id}`;
+
+  const lifecycleStatus = computeEventLifecycleStatus(activeEvent);
+
   return (
     <div className="space-y-6">
-      
-      {/* Top Banner & Event Selector */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          
-          {/* Title & Selector */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
-                <Calendar className="w-5 h-5" />
-              </span>
-              <h2 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">
-                Events Management Console
-              </h2>
-            </div>
-            <p className="text-xs text-slate-500">
-              Manage event parameters, real-time student willingness, roll call attendance, and institutional analytics.
-            </p>
-          </div>
-
-          {/* Action Row */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Event Switcher */}
-            <div className="relative min-w-[200px]">
-              <select
-                value={selectedEventId}
-                onChange={(e) => setSelectedEventId(e.target.value)}
-                className="w-full pl-3 pr-8 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 appearance-none cursor-pointer"
-              >
-                {events.map(ev => (
-                  <option key={ev.id} value={ev.id}>
-                    {ev.name} ({ev.date})
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-
-            {/* Edit Active Event */}
-            <button
-              onClick={() => {
-                setEditingEvent(activeEvent);
-                setIsEventModalOpen(true);
-              }}
-              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Edit Event</span>
-            </button>
-
-            {/* Create New Event */}
-            <button
-              onClick={() => {
-                setEditingEvent(null);
-                setIsEventModalOpen(true);
-              }}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create Event</span>
-            </button>
-
-            {/* Delete Current Registrations Button with Secret PIN Protection */}
-            <button
-              onClick={() => {
-                setDeletePinInput('');
-                setDeletePinError(null);
-                setIsDeleteRegsModalOpen(true);
-              }}
-              className="px-3 py-2 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 hover:text-rose-800 text-xs font-bold rounded-xl border border-rose-200/90 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-              title="Delete all current student registrations for this event from Firebase Firestore (Requires Secret PIN)"
-            >
-              <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-              <span>Delete Current Registrations</span>
-            </button>
-
-            {/* Direct Landing Page Link */}
-            {activeEvent.slug === 'sustainova' && (
-              <a
-                href="/sustainova"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl border border-blue-200 transition-colors flex items-center gap-1.5"
-              >
-                <span>View Public Page</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            )}
-          </div>
-        </div>
-
-        {/* Selected Event Details Card */}
-        <div className="mt-4 pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/70">
-            <span className="text-slate-400 block font-semibold text-[10px] uppercase">Schedule & Venue</span>
-            <span className="font-bold text-slate-900 block mt-0.5">{activeEvent.date}</span>
-            <span className="text-slate-500 text-[11px] block">{activeEvent.startTime} – {activeEvent.endTime}</span>
-            <span className="text-emerald-700 font-semibold text-[11px] block mt-1 flex items-center gap-1">
-              <MapPin className="w-3 h-3" /> {activeEvent.venue}
-            </span>
-          </div>
-
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/70">
-            <span className="text-slate-400 block font-semibold text-[10px] uppercase">Resource Person</span>
-            <span className="font-bold text-slate-900 block mt-0.5">{activeEvent.resourcePerson}</span>
-            <span className="text-slate-500 text-[11px] block">{activeEvent.resourcePersonDesignation}</span>
-            <span className="text-slate-600 text-[11px] block mt-0.5 truncate">{activeEvent.resourcePersonDepartment}</span>
-          </div>
-
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/70">
-            <span className="text-slate-400 block font-semibold text-[10px] uppercase">Host Organization</span>
-            <span className="font-bold text-slate-900 block mt-0.5">{activeEvent.organizer || 'ICI Sustainable Engineers'}</span>
-            <span className="text-slate-500 text-[11px] block">{activeEvent.club || 'AAROH Student Club'}</span>
-            <span className="inline-block mt-1 px-2 py-0.5 text-[10px] font-bold rounded-md uppercase bg-emerald-100 text-emerald-800">
-              {activeEvent.registrationStatus}
-            </span>
-          </div>
-
-          <div className="bg-slate-50 p-3 rounded-xl border border-slate-200/70 flex flex-col justify-between">
-            <div>
-              <span className="text-slate-400 block font-semibold text-[10px] uppercase">Roster Breakdown</span>
-              <div className="flex items-center gap-3 mt-1 font-bold text-xs">
-                <span className="text-emerald-700">Willing: {totalWilling}</span>
-                <span className="text-rose-600">No: {totalNotWilling}</span>
-                <span className="text-amber-600">Pending: {totalPending}</span>
-              </div>
-            </div>
-            <div className="pt-1 text-[11px] text-slate-500">
-              Total Database: <span className="font-bold text-slate-800">{totalRoster} Students</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Feedback banner */}
+      {/* Feedback Toast */}
       {feedbackMessage && (
-        <div className={`p-3.5 rounded-xl text-xs font-semibold flex items-center justify-between ${
-          feedbackMessage.type === 'success' 
-            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' 
-            : 'bg-rose-50 text-rose-800 border border-rose-200'
-        }`}>
+        <div
+          className={`p-3.5 rounded-2xl border text-xs font-bold flex items-center gap-2 shadow-sm ${
+            feedbackMessage.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          {feedbackMessage.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+          )}
           <span>{feedbackMessage.text}</span>
-          <button onClick={() => setFeedbackMessage(null)} className="cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Main Sub Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveSubTab('registrations')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeSubTab === 'registrations'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Registrations</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-            activeSubTab === 'registrations' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'
-          }`}>
-            {totalWilling}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('attendance')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeSubTab === 'attendance'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <UserCheck className="w-4 h-4" />
-          <span>Attendance</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-            activeSubTab === 'attendance' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'
-          }`}>
-            {presentCount} / {totalWilling}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('exports')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeSubTab === 'exports'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-        >
-          <Download className="w-4 h-4" />
-          <span>Event Exports</span>
-        </button>
-      </div>
-
-      {/* ========================================================================= */}
-      {/* SUB-TAB 1: REGISTRATIONS MANAGEMENT */}
-      {/* ========================================================================= */}
-      {activeSubTab === 'registrations' && (
-        <div className="space-y-4">
-          
-          {/* Top 3 Metric Pills */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              onClick={() => setRegFilter('willing')}
-              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                regFilter === 'willing'
-                  ? 'bg-emerald-50/80 border-emerald-400 ring-2 ring-emerald-500/20'
-                  : 'bg-white border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
-                  Willing Students
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <CheckCircle2 className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-emerald-950 mt-1">{totalWilling}</div>
-              <div className="text-[11px] text-emerald-700 mt-0.5">Confirmed participation</div>
-            </button>
-
-            <button
-              onClick={() => setRegFilter('notWilling')}
-              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                regFilter === 'notWilling'
-                  ? 'bg-rose-50/80 border-rose-400 ring-2 ring-rose-500/20'
-                  : 'bg-white border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">
-                  Not Willing
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
-                  <XCircle className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-rose-950 mt-1">{totalNotWilling}</div>
-              <div className="text-[11px] text-rose-700 mt-0.5">Explicitly opted out</div>
-            </button>
-
-            <button
-              onClick={() => setRegFilter('pending')}
-              className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
-                regFilter === 'pending'
-                  ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-500/20'
-                  : 'bg-white border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-amber-800 uppercase tracking-wider">
-                  Pending Students
-                </span>
-                <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                  <HelpCircle className="w-4 h-4" />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-amber-950 mt-1">{totalPending}</div>
-              <div className="text-[11px] text-amber-700 mt-0.5">Yet to respond</div>
-            </button>
-          </div>
-
-          {/* Search & Filter Bar */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTable}
-                onChange={(e) => setSearchTable(e.target.value)}
-                placeholder="Search by name, reg no..."
-                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <span className="text-xs text-slate-500 font-semibold shrink-0">Department:</span>
-              <select
-                value={deptFilter}
-                onChange={(e) => setDeptFilter(e.target.value)}
-                className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              >
-                <option value="All">All Departments</option>
-                {Array.from(new Set(students.map(s => s.department))).filter(Boolean).map(d => (
-                  <option key={d} value={d}>{d}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Table Container */}
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
-                  <tr>
-                    <th className="px-4 py-3">S.No</th>
-                    <th className="px-4 py-3">Register No</th>
-                    <th className="px-4 py-3">Student Name</th>
-                    <th className="px-4 py-3">Department</th>
-                    <th className="px-4 py-3">Academic Year</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Timestamp</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {/* WILLING STUDENTS TAB */}
-                  {regFilter === 'willing' && (() => {
-                    const filtered = filterStudentList(willingList);
-                    if (filtered.length === 0) {
-                      return (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-slate-400 italic">
-                            No willing students found matching criteria.
-                          </td>
-                        </tr>
-                      );
-                    }
-                    return filtered.map((item, idx) => (
-                      <tr key={item.student.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
-                        <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{item.student.registerNumber}</td>
-                        <td className="px-4 py-2.5 font-bold text-slate-900">{item.student.name}</td>
-                        <td className="px-4 py-2.5">{item.student.department}</td>
-                        <td className="px-4 py-2.5">{item.student.academicYear || 'N/A'}</td>
-                        <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                            <CheckCircle2 className="w-3 h-3" /> Willing
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-500 font-mono text-[11px]">
-                          {new Date(item.reg.registeredAt).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    ));
-                  })()}
-
-                  {/* NOT WILLING STUDENTS TAB */}
-                  {regFilter === 'notWilling' && (() => {
-                    const filtered = filterStudentList(notWillingList);
-                    if (filtered.length === 0) {
-                      return (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-slate-400 italic">
-                            No not-willing records found.
-                          </td>
-                        </tr>
-                      );
-                    }
-                    return filtered.map((item, idx) => (
-                      <tr key={item.student.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
-                        <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{item.student.registerNumber}</td>
-                        <td className="px-4 py-2.5 font-bold text-slate-900">{item.student.name}</td>
-                        <td className="px-4 py-2.5">{item.student.department}</td>
-                        <td className="px-4 py-2.5">{item.student.academicYear || 'N/A'}</td>
-                        <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
-                            <XCircle className="w-3 h-3" /> Not Willing
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-500 font-mono text-[11px]">
-                          {new Date(item.reg.registeredAt).toLocaleString('en-IN')}
-                        </td>
-                      </tr>
-                    ));
-                  })()}
-
-                  {/* PENDING STUDENTS TAB */}
-                  {regFilter === 'pending' && (() => {
-                    const filtered = filterStudentList(pendingList);
-                    if (filtered.length === 0) {
-                      return (
-                        <tr>
-                          <td colSpan={7} className="px-4 py-8 text-center text-slate-400 italic">
-                            All students have responded! No pending students.
-                          </td>
-                        </tr>
-                      );
-                    }
-                    return filtered.map((student, idx) => (
-                      <tr key={student.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
-                        <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{student.registerNumber}</td>
-                        <td className="px-4 py-2.5 font-bold text-slate-900">{student.name}</td>
-                        <td className="px-4 py-2.5">{student.department}</td>
-                        <td className="px-4 py-2.5">{student.academicYear || 'N/A'}</td>
-                        <td className="px-4 py-2.5">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                            <HelpCircle className="w-3 h-3" /> Pending
-                          </span>
-                        </td>
-                        <td className="px-4 py-2.5 text-slate-400 font-mono text-[11px]">
-                          Not submitted yet
-                        </td>
-                      </tr>
-                    ));
-                  })()}
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* SUB-TAB 2: ATTENDANCE MANAGEMENT */}
+      {/* VIEW 1: EVENTS LIBRARY (CARD-BASED MULTI-EVENT LAUNCHPAD) */}
       {/* ========================================================================= */}
-      {activeSubTab === 'attendance' && (
-        <div className="space-y-4">
-          
-          {/* Summary Row */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-              <span className="text-[10px] font-bold text-slate-400 uppercase">Total Willing</span>
-              <div className="text-xl font-black text-slate-900 mt-0.5">{totalWilling}</div>
-              <span className="text-[10px] text-slate-500">Target roll call list</span>
-            </div>
-
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-              <span className="text-[10px] font-bold text-emerald-600 uppercase">Total Present</span>
-              <div className="text-xl font-black text-emerald-800 mt-0.5">{presentCount}</div>
-              <span className="text-[10px] text-emerald-600 font-medium">Attended session</span>
-            </div>
-
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-              <span className="text-[10px] font-bold text-rose-600 uppercase">Total Absent</span>
-              <div className="text-xl font-black text-rose-800 mt-0.5">{absentCount}</div>
-              <span className="text-[10px] text-rose-600 font-medium">Missing</span>
-            </div>
-
-            <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
-              <span className="text-[10px] font-bold text-blue-600 uppercase">Turnout Percentage</span>
-              <div className="text-xl font-black text-blue-900 mt-0.5">{turnoutPercentage}%</div>
-              <span className="text-[10px] text-blue-600 font-medium">Attendance rate</span>
-            </div>
-          </div>
-
-          {/* Action Header */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchTable}
-                onChange={(e) => setSearchTable(e.target.value)}
-                placeholder="Filter attendance list..."
-                className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <button
-                onClick={() => {
-                  setAddStudentSearch('');
-                  setSelectedStudentToAdd(null);
-                  setIsAddStudentModalOpen(true);
-                }}
-                className="w-full sm:w-auto px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>ADD STUDENT</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Attendance Table */}
-          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
-                  <tr>
-                    <th className="px-4 py-3">S.No</th>
-                    <th className="px-4 py-3">Register No</th>
-                    <th className="px-4 py-3">Student Name</th>
-                    <th className="px-4 py-3">Department</th>
-                    <th className="px-4 py-3">Attendance Status</th>
-                    <th className="px-4 py-3">Marked By</th>
-                    <th className="px-4 py-3">Timestamp</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {(() => {
-                    // Display willing students + any added students in attendanceRecords
-                    const targetStudents: StudentProfile[] = willingList.map(w => w.student);
-                    
-                    // Also include any students in attendanceRecords who were not originally in willingList
-                    attendanceRecords.forEach(att => {
-                      const exists = targetStudents.some(s => 
-                        s.id.toLowerCase() === att.studentId.toLowerCase() || 
-                        s.registerNumber.toLowerCase() === att.studentRegisterNumber.toLowerCase()
-                      );
-                      if (!exists) {
-                        const matchedInRoster = students.find(s => 
-                          s.id.toLowerCase() === att.studentId.toLowerCase() || 
-                          s.registerNumber.toLowerCase() === att.studentRegisterNumber.toLowerCase()
-                        );
-                        if (matchedInRoster) {
-                          targetStudents.push(matchedInRoster);
-                        } else {
-                          targetStudents.push({
-                            id: att.studentId,
-                            registerNumber: att.studentRegisterNumber,
-                            normalizedRegisterNumber: att.studentId,
-                            name: att.studentName,
-                            email: '',
-                            normalizedEmail: '',
-                            phone: '',
-                            department: att.studentDepartment,
-                            academicYear: (att.studentYear as any) || '1st Year',
-                            club: 'Sustainable Engineers',
-                            japaneseStudent: 'No',
-                            awsInterested: 'No',
-                            registrationStatus: 'ACCEPTED',
-                            confirmationId: '',
-                            registrationDate: '',
-                            profileCompletionPercentage: 0,
-                            profileStatus: 'draft',
-                            createdAt: att.markedAt,
-                            updatedAt: att.markedAt
-                          });
-                        }
-                      }
-                    });
-
-                    const filtered = filterStudentList(targetStudents);
-                    if (filtered.length === 0) {
-                      return (
-                        <tr>
-                          <td colSpan={8} className="px-4 py-8 text-center text-slate-400 italic">
-                            No students in attendance roster. Click "ADD STUDENT" to manually add attendees.
-                          </td>
-                        </tr>
-                      );
-                    }
-
-                    return filtered.map((s, idx) => {
-                      const att = attMap.get(s.id.toLowerCase().trim()) || attMap.get(s.registerNumber.toLowerCase().trim());
-                      const isPresent = att ? att.status === 'PRESENT' : false;
-
-                      return (
-                        <tr key={s.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
-                          <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{s.registerNumber}</td>
-                          <td className="px-4 py-2.5 font-bold text-slate-900">{s.name}</td>
-                          <td className="px-4 py-2.5">{s.department}</td>
-                          <td className="px-4 py-2.5">
-                            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                              isPresent 
-                                ? 'bg-emerald-100 text-emerald-800' 
-                                : 'bg-rose-100 text-rose-800'
-                            }`}>
-                              {isPresent ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-                              {isPresent ? 'PRESENT' : 'ABSENT'}
-                            </span>
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-600 text-[11px]">
-                            {att ? `${att.markedByName} (${att.markedByRole})` : 'Default'}
-                          </td>
-                          <td className="px-4 py-2.5 text-slate-400 font-mono text-[11px]">
-                            {att ? new Date(att.markedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '—'}
-                          </td>
-                          <td className="px-4 py-2.5 text-right">
-                            <div className="inline-flex items-center gap-1">
-                              <button
-                                onClick={() => handleToggleAttendance(s, 'PRESENT')}
-                                className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                                  isPresent
-                                    ? 'bg-emerald-700 text-white shadow-xs'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
-                                }`}
-                              >
-                                Present
-                              </button>
-                              <button
-                                onClick={() => handleToggleAttendance(s, 'ABSENT')}
-                                className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
-                                  !isPresent && att
-                                    ? 'bg-rose-700 text-white shadow-xs'
-                                    : 'bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700'
-                                }`}
-                              >
-                                Absent
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    });
-                  })()}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+      {viewMode === 'library' && (
+        <EventsLibraryView
+          events={events}
+          allRegistrations={allRegistrations}
+          allAttendance={allAttendance}
+          students={students}
+          onOpenDashboard={handleOpenDashboard}
+          onCreateEvent={() => {
+            setEditingEvent(null);
+            setIsEventModalOpen(true);
+          }}
+          onEditEvent={(ev) => {
+            setEditingEvent(ev);
+            setIsEventModalOpen(true);
+          }}
+          onArchiveEvent={handleArchiveEvent}
+        />
       )}
 
       {/* ========================================================================= */}
-      {/* SUB-TAB 3: EVENT EXPORTS MODULE */}
+      {/* VIEW 2: INDIVIDUAL EVENT MANAGEMENT DASHBOARD */}
       {/* ========================================================================= */}
-      {activeSubTab === 'exports' && (
-        <div className="space-y-4">
+      {viewMode === 'dashboard' && (
+        <div className="space-y-6">
+          {/* Top Banner & Event Selector */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Institutional Event Reporting & Data Exports
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Generate and download comprehensive event reports in pure CSV and Microsoft Excel (.xlsx) formats from live database records.
-              </p>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              {/* Back Button + Title */}
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('library')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Events Library</span>
+                  </button>
+
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                      lifecycleStatus === 'Ongoing'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : lifecycleStatus === 'Upcoming'
+                          ? 'bg-blue-100 text-blue-800'
+                          : lifecycleStatus === 'Archived'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {lifecycleStatus}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5 pt-0.5">
+                  <span className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
+                    <Calendar className="w-5 h-5" />
+                  </span>
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+                      {activeEvent.name} — Event Dashboard
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Isolated registrations, attendance roll call, exports & settings for this event only.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Row */}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Quick Event Switcher */}
+                <div className="relative min-w-[190px]">
+                  <select
+                    value={selectedEventId}
+                    onChange={(e) => setSelectedEventId(e.target.value)}
+                    className="w-full pl-3 pr-8 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 appearance-none cursor-pointer"
+                  >
+                    {events.map(ev => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name} ({ev.date})
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+
+                {/* Edit Active Event */}
+                <button
+                  onClick={() => {
+                    setEditingEvent(activeEvent);
+                    setIsEventModalOpen(true);
+                  }}
+                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Event</span>
+                </button>
+
+                {/* Create New Event */}
+                <button
+                  onClick={() => {
+                    setEditingEvent(null);
+                    setIsEventModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Create Event</span>
+                </button>
+
+                {/* Delete Current Registrations Button with Secret PIN Protection */}
+                <button
+                  onClick={() => {
+                    setDeletePinInput('');
+                    setDeletePinError(null);
+                    setIsDeleteRegsModalOpen(true);
+                  }}
+                  className="px-3 py-2 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 hover:text-rose-800 text-xs font-bold rounded-xl border border-rose-200/90 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                  title="Delete all current student registrations for this event from Firebase Firestore (Requires Secret PIN)"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Delete Current Registrations</span>
+                </button>
+
+                {/* Direct Landing Page Link */}
+                <a
+                  href={publicUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl border border-blue-200 transition-colors flex items-center gap-1.5"
+                >
+                  <span>View Public Page</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-              
-              {/* Report 1: Registration Report */}
-              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
-                      <Users className="w-4 h-4" />
-                    </span>
-                    <h4 className="text-xs font-bold text-slate-900">1. Registration Report</h4>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
-                    Includes all Willing, Not-Willing, and Pending students with their department details, year, and registration timestamps.
-                  </p>
-                  <div className="mt-3 text-[10px] text-slate-400 font-semibold">
-                    {totalWilling} Willing • {totalNotWilling} Not Willing • {totalPending} Pending
-                  </div>
+            {/* Selected Event Overview Summary Cards */}
+            <div className="pt-4 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">Schedule & Venue</span>
+                <div className="font-bold text-slate-900 mt-1">
+                  {activeEvent.date}
+                  {activeEvent.endDate ? ` – ${activeEvent.endDate}` : ''}
                 </div>
-
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
-                  <button
-                    onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'xlsx')}
-                    className="flex-1 py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Excel (.xlsx)</span>
-                  </button>
-                  <button
-                    onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'csv')}
-                    className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                  >
-                    CSV
-                  </button>
+                <div className="text-slate-600">{activeEvent.startTime} – {activeEvent.endTime}</div>
+                <div className="text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
+                  <MapPin className="w-3 h-3 shrink-0" /> <span className="truncate">{activeEvent.venue}</span>
                 </div>
               </div>
 
-              {/* Report 2: Attendance Report */}
-              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="p-1.5 bg-blue-100 text-blue-800 rounded-lg">
-                      <UserCheck className="w-4 h-4" />
-                    </span>
-                    <h4 className="text-xs font-bold text-slate-900">2. Attendance Report</h4>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
-                    Includes verified attendees, Present/Absent status, evaluator audit signature, time of attendance, and overall percentage turnout.
-                  </p>
-                  <div className="mt-3 text-[10px] text-slate-400 font-semibold">
-                    {presentCount} Present • {absentCount} Absent • {turnoutPercentage}% Turnout
-                  </div>
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">Resource Person</span>
+                <div className="font-bold text-slate-900 mt-1 truncate">
+                  {activeEvent.resourcePerson || activeEvent.resourcePersons?.[0]?.name || 'TBA'}
                 </div>
-
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
-                  <button
-                    onClick={() => {
-                      const willingRegs = registrations.filter(r => r.willingness === 'WILLING');
-                      eventService.exportAttendanceReport(activeEvent, attendanceRecords, willingRegs, 'xlsx');
-                    }}
-                    className="flex-1 py-2 px-3 bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Excel (.xlsx)</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      const willingRegs = registrations.filter(r => r.willingness === 'WILLING');
-                      eventService.exportAttendanceReport(activeEvent, attendanceRecords, willingRegs, 'csv');
-                    }}
-                    className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                  >
-                    CSV
-                  </button>
+                <div className="text-slate-600 truncate">
+                  {activeEvent.resourcePersonDesignation || activeEvent.resourcePersons?.[0]?.designation || ''}
+                </div>
+                <div className="text-slate-500 truncate">
+                  {activeEvent.resourcePersonDepartment || activeEvent.resourcePersons?.[0]?.department || ''}
                 </div>
               </div>
 
-              {/* Report 3: Complete Event Master Report */}
-              <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="p-1.5 bg-purple-100 text-purple-800 rounded-lg">
-                      <Sparkles className="w-4 h-4" />
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">Host Organization</span>
+                <div className="font-bold text-slate-900 mt-1 truncate">{activeEvent.organizer || 'ICI Sustainable Engineers Club'}</div>
+                <div className="text-slate-600 truncate">{activeEvent.club || 'AAROH Student Club, MKCE'}</div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span
+                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                      activeEvent.registrationStatus === 'open' && activeEvent.registrationEnabled !== false
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    {activeEvent.registrationEnabled === false ? 'CLOSED' : activeEvent.registrationStatus}
+                  </span>
+                  {activeEvent.maxCapacity ? (
+                    <span className="text-[10px] font-semibold text-slate-500">
+                      Cap: {totalWilling}/{activeEvent.maxCapacity}
                     </span>
-                    <h4 className="text-xs font-bold text-slate-900">3. Complete Event Report</h4>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
-                    Comprehensive multi-column master file merging event metadata, full roster willingness, attendance records, and faculty remarks.
-                  </p>
-                  <div className="mt-3 text-[10px] text-slate-400 font-semibold">
-                    Event: {activeEvent.name} • {totalRoster} Records
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
-                  <button
-                    onClick={() => eventService.exportCompleteEventReport(activeEvent, students, registrations, attendanceRecords, 'xlsx')}
-                    className="flex-1 py-2 px-3 bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    <span>Excel (.xlsx)</span>
-                  </button>
-                  <button
-                    onClick={() => eventService.exportCompleteEventReport(activeEvent, students, registrations, attendanceRecords, 'csv')}
-                    className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
-                  >
-                    CSV
-                  </button>
+                  ) : null}
                 </div>
               </div>
 
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/60">
+                <span className="text-[10px] font-bold uppercase text-slate-400 block tracking-wider">Event Metrics</span>
+                <div className="flex items-center gap-2.5 mt-1 flex-wrap">
+                  <span className="font-bold text-emerald-700">Willing: {totalWilling}</span>
+                  <span className="font-bold text-rose-600">No: {totalNotWilling}</span>
+                  <span className="font-bold text-amber-600">Pending: {totalPending}</span>
+                </div>
+                <div className="text-slate-500 mt-1 text-[11px]">
+                  Submitted: <strong className="text-slate-800">{totalSubmitted}</strong> / {totalRoster} • Attendance: <strong className="text-blue-700">{turnoutPercentage}%</strong>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* MODAL: CREATE / EDIT EVENT */}
-      {/* ========================================================================= */}
-      {isEventModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-slate-200">
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                {editingEvent ? 'Edit Event Details' : 'Create New Event'}
-              </h3>
-              <button
-                onClick={() => setIsEventModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+          {/* Sub-Navigation Tabs inside Events */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-1.5 flex flex-wrap gap-1 shadow-xs">
+            <button
+              onClick={() => setActiveSubTab('registrations')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubTab === 'registrations'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Users className="w-4 h-4" />
+              <span>Registrations</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                  activeSubTab === 'registrations' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'
+                }`}
               >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+                {totalSubmitted}
+              </span>
+            </button>
 
-            <form onSubmit={handleSaveEvent} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Event Name *</label>
-                <input
-                  type="text"
-                  name="name"
-                  defaultValue={editingEvent?.name || ''}
-                  required
-                  placeholder="e.g. SUSTAINOVA"
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
+            <button
+              onClick={() => setActiveSubTab('attendance')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubTab === 'attendance'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              <span>Attendance</span>
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                  activeSubTab === 'attendance' ? 'bg-blue-700 text-white' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {presentCount} / {totalWilling}
+              </span>
+            </button>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Event Description</label>
-                <textarea
-                  name="description"
-                  defaultValue={editingEvent?.description || ''}
-                  rows={3}
-                  placeholder="Focus of the workshop/symposium..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
+            <button
+              onClick={() => setActiveSubTab('exports')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubTab === 'exports'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Download className="w-4 h-4" />
+              <span>Event Exports</span>
+            </button>
 
+            <button
+              onClick={() => setActiveSubTab('details')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeSubTab === 'details'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Info className="w-4 h-4" />
+              <span>Event Details</span>
+            </button>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SUB-TAB 1: REGISTRATIONS MANAGEMENT */}
+          {/* ========================================================================= */}
+          {activeSubTab === 'registrations' && (
+            <div className="space-y-4">
+              {/* Top 3 Metric Pills */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Event Date</label>
-                  <input
-                    type="text"
-                    name="date"
-                    defaultValue={editingEvent?.date || '11 November 2026'}
-                    placeholder="e.g. 11 November 2026"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Start Time</label>
-                  <input
-                    type="text"
-                    name="startTime"
-                    defaultValue={editingEvent?.startTime || '09:00 AM'}
-                    placeholder="09:00 AM"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">End Time</label>
-                  <input
-                    type="text"
-                    name="endTime"
-                    defaultValue={editingEvent?.endTime || '04:00 PM'}
-                    placeholder="04:00 PM"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+                <button
+                  onClick={() => setRegFilter('willing')}
+                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                    regFilter === 'willing'
+                      ? 'bg-emerald-50/80 border-emerald-400 ring-2 ring-emerald-500/20'
+                      : 'bg-white border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider">
+                      Willing Students
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black text-emerald-950 mt-1">{totalWilling}</div>
+                  <div className="text-[11px] text-emerald-700 mt-0.5">Confirmed participation</div>
+                </button>
+
+                <button
+                  onClick={() => setRegFilter('notWilling')}
+                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                    regFilter === 'notWilling'
+                      ? 'bg-rose-50/80 border-rose-400 ring-2 ring-rose-500/20'
+                      : 'bg-white border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-rose-800 uppercase tracking-wider">
+                      Not Willing
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                      <XCircle className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black text-rose-950 mt-1">{totalNotWilling}</div>
+                  <div className="text-[11px] text-rose-700 mt-0.5">Explicitly opted out</div>
+                </button>
+
+                <button
+                  onClick={() => setRegFilter('pending')}
+                  className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                    regFilter === 'pending'
+                      ? 'bg-amber-50/80 border-amber-400 ring-2 ring-amber-500/20'
+                      : 'bg-white border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-800 uppercase tracking-wider">
+                      Pending Students
+                    </span>
+                    <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                      <HelpCircle className="w-4 h-4" />
+                    </span>
+                  </div>
+                  <div className="text-2xl font-black text-amber-950 mt-1">{totalPending}</div>
+                  <div className="text-[11px] text-amber-700 mt-0.5">Yet to respond</div>
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Venue</label>
+              {/* Filter Search Bar */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200">
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
-                    name="venue"
-                    defaultValue={editingEvent?.venue || 'Ramanujan Hall, MKCE'}
-                    placeholder="e.g. Ramanujan Hall, MKCE"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    value={searchTable}
+                    onChange={(e) => setSearchTable(e.target.value)}
+                    placeholder="Search by name, reg no..."
+                    className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Registration Status</label>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Filter className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="text-xs text-slate-500 font-semibold">Department:</span>
                   <select
-                    name="registrationStatus"
-                    defaultValue={editingEvent?.registrationStatus || 'open'}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 font-semibold"
+                    value={deptFilter}
+                    onChange={(e) => setDeptFilter(e.target.value)}
+                    className="flex-1 sm:flex-none px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
                   >
-                    <option value="open">Open</option>
-                    <option value="closed">Closed</option>
-                    <option value="upcoming">Upcoming</option>
+                    <option value="All">All Departments</option>
+                    {Array.from(new Set(students.map(s => s.department))).sort().map(d => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Resource Person</label>
-                  <input
-                    type="text"
-                    name="resourcePerson"
-                    defaultValue={editingEvent?.resourcePerson || 'Dr. G. Balaji'}
-                    placeholder="e.g. Dr. G. Balaji"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
+              {/* Registrations Table */}
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+                      <tr>
+                        <th className="px-4 py-3">S.No</th>
+                        <th className="px-4 py-3">Register No</th>
+                        <th className="px-4 py-3">Student Name</th>
+                        <th className="px-4 py-3">Department</th>
+                        <th className="px-4 py-3">Academic Year</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3">Timestamp</th>
+                        <th className="px-4 py-3 text-right">Admin Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      {/* WILLING STUDENTS TAB */}
+                      {regFilter === 'willing' && (() => {
+                        const filtered = filterStudentList(willingList);
+                        if (filtered.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={8} className="px-4 py-8 text-center text-slate-400 italic">
+                                No willing students found for {activeEvent.name}.
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return filtered.map((item, idx) => (
+                          <tr key={item.student.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{item.student.registerNumber}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{item.student.name}</td>
+                            <td className="px-4 py-2.5">{item.student.department}</td>
+                            <td className="px-4 py-2.5">{item.student.academicYear || 'N/A'}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                                <CheckCircle2 className="w-3 h-3" /> Willing
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-500 font-mono text-[11px]">
+                              <div>{formatDisplayTimestamp(item.reg.registeredAt)}</div>
+                              {item.reg.updatedAt && item.reg.updatedAt !== item.reg.registeredAt && (
+                                <div className="text-[9px] text-slate-400">
+                                  Updated: {formatDisplayTimestamp(item.reg.updatedAt)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleAdminToggleWillingness(item.reg, 'NOT_WILLING')}
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-700 transition-colors cursor-pointer"
+                              >
+                                Move to Not Willing
+                              </button>
+                            </td>
+                          </tr>
+                        ));
+                      })()}
+
+                      {/* NOT WILLING STUDENTS TAB */}
+                      {regFilter === 'notWilling' && (() => {
+                        const filtered = filterStudentList(notWillingList);
+                        if (filtered.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={8} className="px-4 py-8 text-center text-slate-400 italic">
+                                No not-willing records found for {activeEvent.name}.
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return filtered.map((item, idx) => (
+                          <tr key={item.student.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{item.student.registerNumber}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{item.student.name}</td>
+                            <td className="px-4 py-2.5">{item.student.department}</td>
+                            <td className="px-4 py-2.5">{item.student.academicYear || 'N/A'}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+                                <XCircle className="w-3 h-3" /> Not Willing
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-500 font-mono text-[11px]">
+                              <div>{formatDisplayTimestamp(item.reg.registeredAt)}</div>
+                              {item.reg.updatedAt && item.reg.updatedAt !== item.reg.registeredAt && (
+                                <div className="text-[9px] text-slate-400">
+                                  Updated: {formatDisplayTimestamp(item.reg.updatedAt)}
+                                </div>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleAdminToggleWillingness(item.reg, 'WILLING')}
+                                className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                              >
+                                Move to Willing
+                              </button>
+                            </td>
+                          </tr>
+                        ));
+                      })()}
+
+                      {/* PENDING STUDENTS TAB */}
+                      {regFilter === 'pending' && (() => {
+                        const filtered = filterStudentList(pendingList);
+                        if (filtered.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={8} className="px-4 py-8 text-center text-slate-400 italic">
+                                All students have responded! No pending students.
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return filtered.map((student, idx) => (
+                          <tr key={student.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
+                            <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{student.registerNumber}</td>
+                            <td className="px-4 py-2.5 font-bold text-slate-900">{student.name}</td>
+                            <td className="px-4 py-2.5">{student.department}</td>
+                            <td className="px-4 py-2.5">{student.academicYear || 'N/A'}</td>
+                            <td className="px-4 py-2.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                <HelpCircle className="w-3 h-3" /> Pending
+                              </span>
+                            </td>
+                            <td className="px-4 py-2.5 text-slate-400 font-mono text-[11px]">
+                              Not submitted yet
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-slate-400 text-[10px]">
+                              Awaiting student
+                            </td>
+                          </tr>
+                        ));
+                      })()}
+                    </tbody>
+                  </table>
                 </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Designation</label>
-                  <input
-                    type="text"
-                    name="resourcePersonDesignation"
-                    defaultValue={editingEvent?.resourcePersonDesignation || 'Assistant Professor & HoD'}
-                    placeholder="e.g. Assistant Professor & HoD"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* SUB-TAB 2: ATTENDANCE MANAGEMENT */}
+          {/* ========================================================================= */}
+          {activeSubTab === 'attendance' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
+                  <span className="text-[10px] font-bold text-slate-400 uppercase">Total Willing</span>
+                  <div className="text-xl font-black text-slate-900 mt-0.5">{totalWilling}</div>
+                  <span className="text-[10px] text-slate-500">Target roll call list</span>
                 </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Department</label>
-                  <input
-                    type="text"
-                    name="resourcePersonDepartment"
-                    defaultValue={editingEvent?.resourcePersonDepartment || 'Civil Engineering, MKCE'}
-                    placeholder="e.g. Civil Engineering, MKCE"
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
+
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
+                  <span className="text-[10px] font-bold text-emerald-600 uppercase">Total Present</span>
+                  <div className="text-xl font-black text-emerald-800 mt-0.5">{presentCount}</div>
+                  <span className="text-[10px] text-emerald-600 font-medium">Attended session</span>
+                </div>
+
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
+                  <span className="text-[10px] font-bold text-rose-600 uppercase">Total Absent</span>
+                  <div className="text-xl font-black text-rose-800 mt-0.5">{absentCount}</div>
+                  <span className="text-[10px] text-rose-600 font-medium">Missing</span>
+                </div>
+
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200">
+                  <span className="text-[10px] font-bold text-blue-600 uppercase">Turnout Percentage</span>
+                  <div className="text-xl font-black text-blue-900 mt-0.5">{turnoutPercentage}%</div>
+                  <span className="text-[10px] text-blue-600 font-medium">Attendance rate</span>
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setIsEventModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
-                >
-                  Save Event
-                </button>
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200">
+                <div className="relative w-full sm:w-72">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchTable}
+                    onChange={(e) => setSearchTable(e.target.value)}
+                    placeholder="Filter attendance list..."
+                    className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <button
+                    onClick={() => {
+                      setAddStudentSearch('');
+                      setSelectedStudentToAdd(null);
+                      setIsAddStudentModalOpen(true);
+                    }}
+                    className="w-full sm:w-auto px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>ADD STUDENT</span>
+                  </button>
+                </div>
               </div>
-            </form>
-          </div>
+
+              <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+                      <tr>
+                        <th className="px-4 py-3">S.No</th>
+                        <th className="px-4 py-3">Register No</th>
+                        <th className="px-4 py-3">Student Name</th>
+                        <th className="px-4 py-3">Department</th>
+                        <th className="px-4 py-3">Attendance Status</th>
+                        <th className="px-4 py-3">Marked By</th>
+                        <th className="px-4 py-3">Timestamp</th>
+                        <th className="px-4 py-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-slate-700">
+                      {(() => {
+                        const targetStudents: StudentProfile[] = willingList.map(w => w.student);
+
+                        attendanceRecords.forEach(att => {
+                          const exists = targetStudents.some(
+                            s =>
+                              s.id.toLowerCase() === att.studentId.toLowerCase() ||
+                              s.registerNumber.toLowerCase() === att.studentRegisterNumber.toLowerCase()
+                          );
+                          if (!exists) {
+                            const matchedInRoster = students.find(
+                              s =>
+                                s.id.toLowerCase() === att.studentId.toLowerCase() ||
+                                s.registerNumber.toLowerCase() === att.studentRegisterNumber.toLowerCase()
+                            );
+                            if (matchedInRoster) {
+                              targetStudents.push(matchedInRoster);
+                            } else {
+                              targetStudents.push({
+                                id: att.studentId,
+                                registerNumber: att.studentRegisterNumber,
+                                normalizedRegisterNumber: att.studentId,
+                                name: att.studentName,
+                                email: '',
+                                normalizedEmail: '',
+                                phone: '',
+                                department: att.studentDepartment,
+                                academicYear: (att.studentYear as any) || '1st Year',
+                                club: 'Sustainable Engineers',
+                                japaneseStudent: 'No',
+                                awsInterested: 'No',
+                                registrationStatus: 'ACCEPTED',
+                                confirmationId: '',
+                                registrationDate: '',
+                                profileCompletionPercentage: 0,
+                                profileStatus: 'draft',
+                                createdAt: att.markedAt,
+                                updatedAt: att.markedAt
+                              });
+                            }
+                          }
+                        });
+
+                        const filtered = filterStudentList(targetStudents);
+                        if (filtered.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={8} className="px-4 py-8 text-center text-slate-400 italic">
+                                No students in attendance roster for {activeEvent.name}. Click "ADD STUDENT" to manually add attendees.
+                              </td>
+                            </tr>
+                          );
+                        }
+
+                        return filtered.map((s, idx) => {
+                          const att = attMap.get(s.id.toLowerCase().trim()) || attMap.get(s.registerNumber.toLowerCase().trim());
+                          const isPresent = att ? att.status === 'PRESENT' : false;
+
+                          return (
+                            <tr key={s.id} className="hover:bg-slate-50 transition-colors">
+                              <td className="px-4 py-2.5 font-medium text-slate-400">{idx + 1}</td>
+                              <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{s.registerNumber}</td>
+                              <td className="px-4 py-2.5 font-bold text-slate-900">{s.name}</td>
+                              <td className="px-4 py-2.5">{s.department}</td>
+                              <td className="px-4 py-2.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                    isPresent
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {isPresent ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                                  {isPresent ? 'PRESENT' : 'ABSENT'}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-600 text-[11px]">
+                                {att ? `${att.markedByName} (${att.markedByRole})` : 'Default'}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-500 font-mono text-[11px]">
+                                {att ? formatDisplayTimestamp(att.markedAt) : '—'}
+                              </td>
+                              <td className="px-4 py-2.5 text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    onClick={() => handleToggleAttendance(s, 'PRESENT')}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                                      isPresent
+                                        ? 'bg-emerald-700 text-white shadow-xs'
+                                        : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
+                                    }`}
+                                  >
+                                    Present
+                                  </button>
+                                  <button
+                                    onClick={() => handleToggleAttendance(s, 'ABSENT')}
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-all cursor-pointer ${
+                                      !isPresent && att
+                                        ? 'bg-rose-700 text-white shadow-xs'
+                                        : 'bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700'
+                                    }`}
+                                  >
+                                    Absent
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        });
+                      })()}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* SUB-TAB 3: EVENT EXPORTS MODULE (EVENT-ISOLATED) */}
+          {/* ========================================================================= */}
+          {activeSubTab === 'exports' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Event Exports — {activeEvent.name} ({activeEvent.date})
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Downloads are generated exclusively from live Firebase records belonging to this event only.
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-xl text-[11px] font-bold self-start">
+                    Isolated Event ID: {activeEvent.id}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                  {/* Report 1: Registration Report (Complete + Segmented) */}
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="p-1.5 bg-emerald-100 text-emerald-800 rounded-lg">
+                          <Users className="w-4 h-4" />
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900">1. Registration Reports</h4>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                        Export the complete registration roster or filtered lists (Willing, Not Willing, Pending) with registration and response timestamps.
+                      </p>
+                      <div className="mt-2 text-[10px] text-slate-500 font-semibold">
+                        {totalWilling} Willing • {totalNotWilling} Not Willing • {totalPending} Pending
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-2 border-t border-slate-200/60">
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'xlsx', 'all')}
+                          className="flex-1 py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>Full List (.xlsx)</span>
+                        </button>
+                        <button
+                          onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'csv', 'all')}
+                          className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                        >
+                          CSV
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'xlsx', 'willing')}
+                          className="py-1.5 px-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold rounded-lg cursor-pointer"
+                        >
+                          Willing Only
+                        </button>
+                        <button
+                          onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'xlsx', 'notWilling')}
+                          className="py-1.5 px-2 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-bold rounded-lg cursor-pointer"
+                        >
+                          Not Willing
+                        </button>
+                        <button
+                          onClick={() => eventService.exportRegistrationReport(activeEvent, students, registrations, 'xlsx', 'pending')}
+                          className="py-1.5 px-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold rounded-lg cursor-pointer"
+                        >
+                          Pending Only
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Report 2: Attendance Report */}
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="p-1.5 bg-blue-100 text-blue-800 rounded-lg">
+                          <UserCheck className="w-4 h-4" />
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900">2. Attendance List Report</h4>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                        Verified attendees, Present/Absent status, evaluator signature, attendance timestamp, and overall percentage turnout.
+                      </p>
+                      <div className="mt-2 text-[10px] text-slate-500 font-semibold">
+                        {presentCount} Present • {absentCount} Absent • {turnoutPercentage}% Turnout
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
+                      <button
+                        onClick={() => {
+                          const willingRegs = registrations.filter(r => r.willingness === 'WILLING');
+                          eventService.exportAttendanceReport(activeEvent, attendanceRecords, willingRegs, 'xlsx');
+                        }}
+                        className="flex-1 py-2 px-3 bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Attendance (.xlsx)</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          const willingRegs = registrations.filter(r => r.willingness === 'WILLING');
+                          eventService.exportAttendanceReport(activeEvent, attendanceRecords, willingRegs, 'csv');
+                        }}
+                        className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Report 3: Complete Event Master Report */}
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="p-1.5 bg-purple-100 text-purple-800 rounded-lg">
+                          <Sparkles className="w-4 h-4" />
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900">3. Complete Event Master Report</h4>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                        Comprehensive multi-column master export merging event details, willingness responses, attendance records & timestamps.
+                      </p>
+                      <div className="mt-2 text-[10px] text-slate-500 font-semibold">
+                        Event: {activeEvent.name} • {totalRoster} Records
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
+                      <button
+                        onClick={() => eventService.exportCompleteEventReport(activeEvent, students, registrations, attendanceRecords, 'xlsx')}
+                        className="flex-1 py-2 px-3 bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Master Report (.xlsx)</span>
+                      </button>
+                      <button
+                        onClick={() => eventService.exportCompleteEventReport(activeEvent, students, registrations, attendanceRecords, 'csv')}
+                        className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Report 4: Event Summary Sheet */}
+                  <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3 flex flex-col justify-between">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="p-1.5 bg-amber-100 text-amber-800 rounded-lg">
+                          <FileText className="w-4 h-4" />
+                        </span>
+                        <h4 className="text-xs font-bold text-slate-900">4. Event Summary Report</h4>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                        Executive metrics summary containing event metadata, registration totals, turnout percentage & export timestamp.
+                      </p>
+                      <div className="mt-2 text-[10px] text-slate-500 font-semibold">
+                        Ready for institutional filing
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
+                      <button
+                        onClick={() => eventService.exportEventSummary(activeEvent, students, registrations, attendanceRecords, 'xlsx')}
+                        className="flex-1 py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Summary (.xlsx)</span>
+                      </button>
+                      <button
+                        onClick={() => eventService.exportEventSummary(activeEvent, students, registrations, attendanceRecords, 'csv')}
+                        className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-bold rounded-xl transition-colors cursor-pointer"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* SUB-TAB 4: EVENT DETAILS & CONFIGURATION VIEW */}
+          {/* ========================================================================= */}
+          {activeSubTab === 'details' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+              {/* Basic Info & Schedule */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <h3 className="text-sm font-extrabold text-slate-900">Event Information & Schedule</h3>
+                  <button
+                    onClick={() => {
+                      setEditingEvent(activeEvent);
+                      setIsEventModalOpen(true);
+                    }}
+                    className="px-3 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" /> Edit Details
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Title / Short Name</span>
+                    <p className="font-bold text-slate-900">{activeEvent.name} {activeEvent.shortName ? `(${activeEvent.shortName})` : ''}</p>
+                  </div>
+                  {(activeEvent.category || activeEvent.theme) && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-400">Category</span>
+                        <p className="font-semibold text-slate-800">{activeEvent.category || '—'}</p>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-400">Theme</span>
+                        <p className="font-semibold text-slate-800">{activeEvent.theme || '—'}</p>
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Description</span>
+                    <p className="text-slate-600 leading-relaxed">{activeEvent.description || '—'}</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400">Event Dates</span>
+                      <p className="font-bold text-slate-900">
+                        {activeEvent.date}{activeEvent.endDate ? ` to ${activeEvent.endDate}` : ''}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-slate-400">Timings</span>
+                      <p className="font-bold text-slate-900">
+                        {activeEvent.startTime} – {activeEvent.endTime}
+                        {activeEvent.reportingTime ? ` (Report: ${activeEvent.reportingTime})` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="pt-2 border-t border-slate-100">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Venue & Location</span>
+                    <p className="font-bold text-emerald-800">{activeEvent.venue}</p>
+                    {(activeEvent.building || activeEvent.room || activeEvent.fullAddress) && (
+                      <p className="text-slate-600 mt-0.5">
+                        {[activeEvent.building, activeEvent.room, activeEvent.fullAddress].filter(Boolean).join(' • ')}
+                      </p>
+                    )}
+                    {activeEvent.googleMapsUrl && (
+                      <a
+                        href={activeEvent.googleMapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-blue-600 hover:underline font-bold mt-1"
+                      >
+                        <MapPin className="w-3 h-3" /> Open Google Maps Location <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Speakers, Coordinators & Visuals */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+                <h3 className="text-sm font-extrabold text-slate-900 border-b border-slate-100 pb-3">
+                  Speakers, Contacts & Uploaded Media
+                </h3>
+
+                {/* Resource Persons */}
+                <div className="space-y-2">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Resource Persons</span>
+                  {activeEvent.resourcePersons && activeEvent.resourcePersons.length > 0 ? (
+                    <div className="space-y-2">
+                      {activeEvent.resourcePersons.map(rp => (
+                        <div key={rp.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/70 flex items-center gap-3">
+                          {rp.profileImage ? (
+                            <img src={rp.profileImage} alt={rp.name} className="w-10 h-10 rounded-xl object-cover border border-slate-200" />
+                          ) : (
+                            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+                              <Award className="w-5 h-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-900 truncate">{rp.name}</div>
+                            <div className="text-[11px] text-slate-600 truncate">
+                              {[rp.designation, rp.department, rp.institution].filter(Boolean).join(' • ')}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="font-semibold text-slate-800">
+                      {activeEvent.resourcePerson || 'TBA'} — {activeEvent.resourcePersonDesignation}
+                    </p>
+                  )}
+                </div>
+
+                {/* Coordinators */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Coordinators & Helpline</span>
+                  <div className="flex flex-wrap gap-3 text-slate-700">
+                    {activeEvent.facultyCoordinator && (
+                      <span>Faculty: <strong>{activeEvent.facultyCoordinator}</strong></span>
+                    )}
+                    {activeEvent.studentCoordinator && (
+                      <span>Student: <strong>{activeEvent.studentCoordinator}</strong></span>
+                    )}
+                    {activeEvent.contactNumber && (
+                      <a href={`tel:${activeEvent.contactNumber}`} className="text-emerald-700 font-bold inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3" /> {activeEvent.contactNumber}
+                      </a>
+                    )}
+                    {activeEvent.contactEmail && (
+                      <a href={`mailto:${activeEvent.contactEmail}`} className="text-blue-700 font-bold inline-flex items-center gap-1">
+                        <Mail className="w-3 h-3" /> {activeEvent.contactEmail}
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Uploaded Backgrounds Preview */}
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Configured Visuals & Backgrounds
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="p-2 bg-slate-50 rounded-xl border border-slate-200 text-center">
+                      <Monitor className="w-4 h-4 mx-auto text-blue-600 mb-1" />
+                      <div className="text-[10px] font-bold text-slate-700">Desktop BG</div>
+                      <div className="text-[9px] text-slate-500">
+                        {activeEvent.desktopBgUrl ? 'Custom Uploaded' : 'Default'}
+                      </div>
+                    </div>
+                    <div className="p-2 bg-slate-50 rounded-xl border border-slate-200 text-center">
+                      <Smartphone className="w-4 h-4 mx-auto text-emerald-600 mb-1" />
+                      <div className="text-[10px] font-bold text-slate-700">Mobile BG</div>
+                      <div className="text-[9px] text-slate-500">
+                        {activeEvent.mobileBgUrl ? 'Custom Uploaded' : 'Default'}
+                      </div>
+                    </div>
+                    <div className="p-2 bg-slate-50 rounded-xl border border-slate-200 text-center">
+                      <ImageIcon className="w-4 h-4 mx-auto text-purple-600 mb-1" />
+                      <div className="text-[10px] font-bold text-slate-700">Banner / Logo</div>
+                      <div className="text-[9px] text-slate-500">
+                        {activeEvent.bannerUrl || activeEvent.logoUrl ? 'Custom Set' : 'Default'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Links & Brochure */}
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2">
+                  <a
+                    href={publicUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl inline-flex items-center gap-1"
+                  >
+                    <Globe className="w-3.5 h-3.5" /> Public Event Page
+                  </a>
+                  {activeEvent.brochureUrl && (
+                    <a
+                      href={activeEvent.brochureUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold rounded-xl inline-flex items-center gap-1"
+                    >
+                      <FileText className="w-3.5 h-3.5" /> {activeEvent.brochureName || 'Event Brochure PDF'}
+                    </a>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 text-[10px] text-slate-400 flex justify-between">
+                  <span>Created: {formatDisplayTimestamp(activeEvent.createdAt)}</span>
+                  <span>Last Updated: {formatDisplayTimestamp(activeEvent.updatedAt || activeEvent.createdAt)}</span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: CREATE / EDIT EVENT (COMPLETE CONTROLLED FORM) */}
+      {/* ========================================================================= */}
+      <EventFormModal
+        isOpen={isEventModalOpen}
+        editingEvent={editingEvent}
+        onClose={() => {
+          setIsEventModalOpen(false);
+          setEditingEvent(null);
+        }}
+        onSaved={(savedEvent, wasEdit) => {
+          setSelectedEventId(savedEvent.id);
+          showNotification(
+            wasEdit
+              ? `"${savedEvent.name}" updated & saved to Firebase Firestore successfully.`
+              : `New event "${savedEvent.name}" created and published in Firebase Firestore!`
+          );
+        }}
+      />
 
       {/* ========================================================================= */}
       {/* MODAL: ADD STUDENT TO ATTENDANCE */}
@@ -1198,10 +1474,7 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-fade-in">
           <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">Add Student to Attendance</h3>
-                <p className="text-[11px] text-slate-500">Search from the existing student roster</p>
-              </div>
+              <h3 className="text-sm font-bold text-slate-900">Add Existing Student to Attendance</h3>
               <button
                 onClick={() => setIsAddStudentModalOpen(false)}
                 className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
@@ -1210,69 +1483,63 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
               </button>
             </div>
 
-            <div className="p-4 sm:p-6 space-y-4 text-xs">
+            <div className="p-4 sm:p-5 space-y-4 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Search Student (Name or Register Number)
-                </label>
-                <input
-                  type="text"
-                  value={addStudentSearch}
-                  onChange={(e) => setAddStudentSearch(e.target.value)}
-                  placeholder="Enter name or reg no..."
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  autoFocus
-                />
+                <label className="block font-bold text-slate-700 mb-1">Search Existing Student</label>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={addStudentSearch}
+                    onChange={(e) => setAddStudentSearch(e.target.value)}
+                    placeholder="Type Register No or Name..."
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    autoFocus
+                  />
+                </div>
               </div>
 
-              {/* Matched results list */}
               {addStudentSearch.trim() && (
-                <div className="border border-slate-200 rounded-xl max-h-44 overflow-y-auto divide-y divide-slate-100">
-                  {students
-                    .filter(s => {
-                      const q = addStudentSearch.toLowerCase().trim();
-                      return s.name.toLowerCase().includes(q) || s.registerNumber.toLowerCase().includes(q);
-                    })
-                    .slice(0, 8)
-                    .map(st => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setSelectedStudentToAdd(st)}
-                        className={`w-full p-2.5 text-left text-xs transition-colors flex items-center justify-between cursor-pointer ${
-                          selectedStudentToAdd?.id === st.id ? 'bg-blue-50 text-blue-900' : 'hover:bg-slate-50'
-                        }`}
-                      >
-                        <div>
-                          <span className="font-bold block">{st.name}</span>
-                          <span className="text-[11px] text-slate-500 font-mono">{st.registerNumber} • {st.department}</span>
+                <div className="max-h-48 overflow-y-auto space-y-1 border border-slate-200 rounded-xl p-1.5 bg-slate-50">
+                  {eventService.searchStudentsForRegistration(addStudentSearch, students).map(s => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSelectedStudentToAdd(s)}
+                      className={`w-full p-2 rounded-lg text-left transition-colors flex items-center justify-between cursor-pointer ${
+                        selectedStudentToAdd?.id === s.id
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-white hover:bg-emerald-50 text-slate-800'
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold">{s.name}</div>
+                        <div className={`text-[10px] ${selectedStudentToAdd?.id === s.id ? 'text-emerald-100' : 'text-slate-500'}`}>
+                          {s.registerNumber} • {s.department}
                         </div>
-                        {selectedStudentToAdd?.id === st.id && (
-                          <CheckCircle2 className="w-4 h-4 text-blue-600" />
-                        )}
-                      </button>
-                    ))}
+                      </div>
+                      {selectedStudentToAdd?.id === s.id && <CheckCircle2 className="w-4 h-4" />}
+                    </button>
+                  ))}
+                  {eventService.searchStudentsForRegistration(addStudentSearch, students).length === 0 && (
+                    <div className="p-4 text-center text-slate-400 italic">No existing student matched.</div>
+                  )}
                 </div>
               )}
 
-              {/* Selected Student Confirmation Card */}
               {selectedStudentToAdd && (
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
-                  <div className="font-extrabold text-emerald-950">
-                    {selectedStudentToAdd.name} ({selectedStudentToAdd.registerNumber})
+                  <div className="font-bold text-emerald-950">
+                    Selected: {selectedStudentToAdd.name} ({selectedStudentToAdd.registerNumber})
                   </div>
-                  <div className="text-[11px] text-emerald-800">
-                    Dept: {selectedStudentToAdd.department}
-                  </div>
-
-                  <div className="pt-2 flex items-center gap-2">
-                    <span className="font-bold text-slate-700">Initial Status:</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-emerald-800">Mark as:</span>
                     <button
                       type="button"
                       onClick={() => setAddStudentAttendanceStatus('PRESENT')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                      className={`px-3 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
                         addStudentAttendanceStatus === 'PRESENT'
-                          ? 'bg-emerald-600 text-white'
+                          ? 'bg-emerald-700 text-white'
                           : 'bg-white border border-slate-300 text-slate-700'
                       }`}
                     >
@@ -1281,7 +1548,7 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setAddStudentAttendanceStatus('ABSENT')}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                      className={`px-3 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
                         addStudentAttendanceStatus === 'ABSENT'
                           ? 'bg-rose-600 text-white'
                           : 'bg-white border border-slate-300 text-slate-700'
@@ -1315,13 +1582,12 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
         </div>
       )}
 
-      {/* ========================================================= */}
+      {/* ========================================================================= */}
       {/* SECRET PIN CONFIRMATION MODAL TO PURGE ALL REGISTRATIONS */}
-      {/* ========================================================= */}
+      {/* ========================================================================= */}
       {isDeleteRegsModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in zoom-in-95 duration-150">
           <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
-            {/* Modal Header */}
             <div className="bg-rose-50 border-b border-rose-100 p-4 sm:p-5 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center border border-rose-200 shrink-0">
@@ -1332,7 +1598,7 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                     Delete Current Registrations
                   </h3>
                   <p className="text-[11px] text-rose-700 font-medium">
-                    Permanent Firebase Firestore Purge
+                    Permanent Firebase Firestore Purge ({activeEvent.name})
                   </p>
                 </div>
               </div>
@@ -1351,7 +1617,6 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
               </button>
             </div>
 
-            {/* Modal Body */}
             <form onSubmit={handleConfirmDeleteAllRegistrations} className="p-5 sm:p-6 space-y-4">
               <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -1360,15 +1625,11 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                     Delete all registrations for "{activeEvent.name}"?
                   </p>
                   <p>
-                    Target: <span className="font-bold underline">{registrations.length} student registration(s)</span> and all associated attendance roll-call records will be permanently erased directly from Firebase Firestore.
-                  </p>
-                  <p className="mt-1 text-emerald-800 font-semibold">
-                    ✓ Students will receive a fresh state and will immediately be able to search and re-register on the event landing page.
+                    Target: <span className="font-bold underline">{registrations.length} student registration(s)</span> and associated attendance records for this event ONLY will be erased from Firebase Firestore. Other events are unaffected.
                   </p>
                 </div>
               </div>
 
-              {/* Secret PIN Input Field */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold text-slate-800">
                   Enter Secret PIN Code *
@@ -1396,7 +1657,6 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                 </p>
               </div>
 
-              {/* Error Message */}
               {deletePinError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
                   <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -1404,7 +1664,6 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                 </div>
               )}
 
-              {/* Action Buttons */}
               <div className="pt-2 flex items-center justify-end gap-2.5">
                 <button
                   type="button"
@@ -1440,8 +1699,6 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
           </div>
         </div>
       )}
-
     </div>
   );
 };
-

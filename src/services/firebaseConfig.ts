@@ -1,6 +1,7 @@
 import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
 import { getAuth, Auth } from 'firebase/auth';
 import { getFirestore, Firestore } from 'firebase/firestore';
+import { getStorage, FirebaseStorage } from 'firebase/storage';
 
 export interface FirebaseConfig {
   apiKey: string;
@@ -59,6 +60,7 @@ export function saveFirebaseConfig(config: FirebaseConfig) {
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
+let storage: FirebaseStorage | null = null;
 
 export function initializeFirebase() {
   const config = getSavedFirebaseConfig();
@@ -71,12 +73,13 @@ export function initializeFirebase() {
       }
       auth = getAuth(app);
       db = getFirestore(app);
-      return { app, auth, db, isConfigured: true };
+      storage = getStorage(app);
+      return { app, auth, db, storage, isConfigured: true };
     } catch (err) {
       console.error('Firebase initialization error:', err);
     }
   }
-  return { app: null, auth: null, db: null, isConfigured: false };
+  return { app: null, auth: null, db: null, storage: null, isConfigured: false };
 }
 
 export function getFirestoreDb(): Firestore | null {
@@ -87,7 +90,15 @@ export function getFirestoreDb(): Firestore | null {
   return db;
 }
 
+export function getFirebaseStorage(): FirebaseStorage | null {
+  if (!storage) {
+    const res = initializeFirebase();
+    return res.storage;
+  }
+  return storage;
+}
+
 // Auto-initialize on module load
 initializeFirebase();
 
-export { app, auth, db };
+export { app, auth, db, storage };

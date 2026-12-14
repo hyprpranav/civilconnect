@@ -1,0 +1,14 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // CIVIL CONNECT Event Media & Brochures (Desktop/Mobile Backgrounds, Banners, Logos, Speaker Photos, PDFs)
+    match /events/{eventId}/{allPaths=**} {
+      allow read, write: if true;
+    }
+
+    // Fallback for any other portal assets
+    match /{allPaths=**} {
+      allow read, write: if true;
+    }
+  }
+}

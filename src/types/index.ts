@@ -373,25 +373,110 @@ export interface PendingAccountRequest {
 }
 
 export type EventRegistrationStatus = 'open' | 'closed' | 'upcoming';
+export type EventLifecycleStatus = 'Upcoming' | 'Ongoing' | 'Completed' | 'Archived';
 export type EventWillingness = 'WILLING' | 'NOT_WILLING';
 export type AttendanceStatus = 'PRESENT' | 'ABSENT';
 
-export interface EventItem {
+export interface EventResourcePerson {
   id: string;
   name: string;
+  designation: string;
+  department: string;
+  institution?: string;
+  profileImage?: string;
+  bio?: string;
+}
+
+export interface EventCoordinator {
+  id: string;
+  name: string;
+  role: string;
+  mobile: string;
+  email: string;
+}
+
+export interface EventCustomField {
+  id: string;
+  label: string;
+  type: 'text' | 'textarea' | 'select' | 'number';
+  required?: boolean;
+  placeholder?: string;
+  options?: string[]; // comma-separated choices for select
+}
+
+export interface EventItem {
+  id: string;
+  // A. Basic Information
+  name: string; // Event Title
+  shortName?: string;
   slug?: string;
   description: string;
-  date: string; // e.g. "2026-11-11" or "11 November 2026"
+  category?: string;
+  theme?: string;
+  organizer?: string; // Organizer Name
+  organizingDepartment?: string;
+  club?: string; // Organizing Club / Association
+  institution?: string; // Academic Institution
+
+  // B. Date and Time
+  date: string; // Event Start Date (e.g. "11 November 2026" or "2026-11-11")
+  endDate?: string; // Event End Date (for multi-day events)
+  isMultiDay?: boolean;
+  registrationStartDate?: string;
+  registrationClosingDate?: string;
   startTime: string; // e.g. "09:00 AM"
   endTime: string; // e.g. "04:00 PM"
-  venue: string; // e.g. "Ramanujan Hall, MKCE"
-  resourcePerson: string; // e.g. "Dr. G. Balaji"
-  resourcePersonDesignation: string; // e.g. "Assistant Professor & HoD"
-  resourcePersonDepartment: string; // e.g. "Civil Engineering, MKCE"
+  reportingTime?: string;
+
+  // C. Venue Information
+  venue: string; // Venue Name (e.g. "Ramanujan Hall, MKCE")
+  building?: string;
+  room?: string;
+  fullAddress?: string;
+  googleMapsUrl?: string;
+
+  // D. Resource Person / Guest Information (primary kept for backward compatibility)
+  resourcePerson: string;
+  resourcePersonDesignation: string;
+  resourcePersonDepartment: string;
+  resourcePersons?: EventResourcePerson[];
+
+  // E. Coordinators and Contact Information
+  facultyCoordinator?: string;
+  studentCoordinator?: string;
+  contactNumber?: string;
+  contactEmail?: string;
+  coordinators?: EventCoordinator[];
+
+  // F. Registration Configuration
   registrationStatus: EventRegistrationStatus;
-  organizer?: string;
-  club?: string;
+  registrationEnabled?: boolean;
+  selfRegistrationEnabled?: boolean;
+  registrationFormTitle?: string;
+  registrationInstructions?: string;
+  maxCapacity?: number | null;
+  registrationConfirmationMessage?: string;
+  customFields?: EventCustomField[];
+
+  // G. Event Background & Visual Customization (Firebase Storage / Cloud URLs)
+  desktopBgUrl?: string;
+  mobileBgUrl?: string;
   bannerUrl?: string;
+  logoUrl?: string;
+
+  // H. Additional Event Settings
+  websiteUrl?: string;
+  instagramUrl?: string;
+  linkedinUrl?: string;
+  whatsappUrl?: string;
+  brochureUrl?: string;
+  brochureName?: string;
+  termsAndConditions?: string;
+  additionalInstructions?: string;
+
+  // Lifecycle & Timestamps
+  isArchived?: boolean;
+  archivedAt?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -407,6 +492,10 @@ export interface EventRegistration {
   studentClub?: string;
   willingness: EventWillingness;
   registeredAt: string;
+  responseAt?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+  customResponses?: Record<string, string>;
   ipAddress?: string;
   notes?: string;
 }
@@ -424,6 +513,7 @@ export interface EventAttendanceRecord {
   markedByName: string;
   markedByRole: UserRole | string;
   markedAt: string;
+  updatedAt?: string;
   notes?: string;
 }
 
