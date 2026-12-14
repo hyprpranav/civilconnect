@@ -115,59 +115,260 @@ export function formatDisplayTimestamp(val: any): string {
   });
 }
 
-export function parseEventDateTime(dateStr?: string, timeStr?: string): Date | null {
-  if (!dateStr) return null;
-  const cleanDate = dateStr.trim();
-  const cleanTime = (timeStr || '09:00 AM').trim();
+const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000; // Asia/Kolkata UTC+05:30
 
-  let d = new Date(`${cleanDate} ${cleanTime}`);
-  if (!isNaN(d.getTime())) return d;
+const MONTH_INDEX_MAP: Record<string, number> = {
+  jan: 0, january: 0,
+  feb: 1, february: 1,
+  mar: 2, march: 2,
+  apr: 3, april: 3,
+  may: 4,
+  jun: 5, june: 5,
+  jul: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  oct: 9, october: 9,
+  nov: 10, november: 10,
+  dec: 11, december: 11
+};
 
-  const parts = cleanDate.split(/[-/]/);
-  if (parts.length === 3) {
-    if (parts[2].length === 4) {
-      d = new Date(parseInt(parts[2], 10), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
-    } else if (parts[0].length === 4) {
-      d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+function parseCalendarDateParts(dateInput: any): { year: number; month: number; day: number } | null {
+  if (!dateInput) return null;
+
+  // Handle Firestore Timestamp / Date / ISO timestamp string
+  if (
+    dateInput instanceof Timestamp ||
+    typeof dateInput?.toDate === 'function' ||
+    (typeof dateInput === 'object' && typeof dateInput?.seconds === 'number') ||
+    dateInput instanceof Date
+  ) {
+    const iso = normalizeTimestamp(dateInput);
+    const d = new Date(iso);
+    if (!isNaN(d.getTime())) {
+      const istDate = new Date(d.getTime() + IST_OFFSET_MS);
+      return {
+        year: istDate.getUTCFullYear(),
+        month: istDate.getUTCMonth(),
+        day: istDate.getUTCDate()
+      };
     }
   }
 
-  if (!d || isNaN(d.getTime())) {
-    d = new Date(cleanDate);
+  let cleanDate = String(dateInput).trim();
+  if (!cleanDate) return null;
+
+  // If ISO string with T (e.g. 2026-12-29T00:00:00.000Z), extract IST calendar date or YYYY-MM-DD prefix
+  const isoMatch = cleanDate.match(/^(\d{4})-(\d{2})-(\d{2})T/);
+  if (isoMatch) {
+    return {
+      year: parseInt(isoMatch[1], 10),
+      month: parseInt(isoMatch[2], 10) - 1,
+      day: parseInt(isoMatch[3], 10)
+    };
   }
 
-  if (!isNaN(d.getTime())) {
-    const match = cleanTime.match(/(\d+):(\d+)(?:\s*(AM|PM))?/i);
-    if (match) {
-      let hours = parseInt(match[1], 10);
-      const minutes = parseInt(match[2], 10);
-      const meridian = match[3] ? match[3].toUpperCase() : null;
-      if (meridian === 'PM' && hours < 12) hours += 12;
-      if (meridian === 'AM' && hours === 12) hours = 0;
-      d.setHours(hours, minutes, 0, 0);
+  // Strip English ordinal suffixes: 1st, 2nd, 3rd, 29th, 30th -> 1, 2, 3, 29, 30
+  cleanDate = cleanDate
+    .replace(/\b(\d{1,2})(st|nd|rd|th)\b/gi, '$1')
+    .replace(/,/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Numeric DD-MM-YYYY, DD/MM/YYYY, YYYY-MM-DD, YYYY/MM/DD
+  const numericParts = cleanDate.split(/[-/]/);
+  if (numericParts.length === 3 && numericParts.every(p => /^\d+$/.test(p.trim()))) {
+    const p0 = parseInt(numericParts[0], 10);
+    const p1 = parseInt(numericParts[1], 10);
+    const p2 = parseInt(numericParts[2], 10);
+    if (numericParts[0].trim().length === 4) {
+      return { year: p0, month: p1 - 1, day: p2 };
     }
-    return d;
+    if (numericParts[2].trim().length === 4) {
+      return { year: p2, month: p1 - 1, day: p0 };
+    }
+  }
+
+  // Text format: "29 DECEMBER 2026" or "11 Nov 2026"
+  const dmyText = cleanDate.match(/^(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})$/);
+  if (dmyText) {
+    const day = parseInt(dmyText[1], 10);
+    const month = MONTH_INDEX_MAP[dmyText[2].toLowerCase()];
+    const year = parseInt(dmyText[3], 10);
+    if (month !== undefined && !isNaN(day) && !isNaN(year)) {
+      return { year, month, day };
+    }
+  }
+
+  // Text format: "DECEMBER 29 2026"
+  const mdyText = cleanDate.match(/^([A-Za-z]+)\s+(\d{1,2})\s+(\d{4})$/);
+  if (mdyText) {
+    const month = MONTH_INDEX_MAP[mdyText[1].toLowerCase()];
+    const day = parseInt(mdyText[2], 10);
+    const year = parseInt(mdyText[3], 10);
+    if (month !== undefined && !isNaN(day) && !isNaN(year)) {
+      return { year, month, day };
+    }
+  }
+
+  // Final fallback
+  const fallback = new Date(cleanDate);
+  if (!isNaN(fallback.getTime())) {
+    return {
+      year: fallback.getFullYear(),
+      month: fallback.getMonth(),
+      day: fallback.getDate()
+    };
   }
   return null;
 }
 
-export function computeEventLifecycleStatus(event: EventItem): EventLifecycleStatus {
-  if (event.isArchived) return 'Archived';
+function parseTimeParts(timeStr?: string): { hours: number; minutes: number; seconds: number } {
+  const cleanTime = (timeStr || '09:00 AM').trim();
+  const match = cleanTime.match(/(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(AM|PM)?/i);
+  if (!match) {
+    return { hours: 9, minutes: 0, seconds: 0 };
+  }
+  let hours = parseInt(match[1], 10);
+  const minutes = match[2] ? parseInt(match[2], 10) : 0;
+  const seconds = match[3] ? parseInt(match[3], 10) : 0;
+  const meridian = match[4] ? match[4].toUpperCase() : null;
+  if (meridian === 'PM' && hours < 12) hours += 12;
+  if (meridian === 'AM' && hours === 12) hours = 0;
+  return { hours, minutes, seconds };
+}
+
+/**
+ * Parses an event date and time strictly in Asia/Kolkata (IST, UTC+05:30)
+ * regardless of the client browser's local timezone.
+ */
+export function parseEventDateTime(dateInput?: any, timeStr?: string): Date | null {
+  const dateParts = parseCalendarDateParts(dateInput);
+  if (!dateParts) return null;
+
+  const { hours, minutes, seconds } = parseTimeParts(timeStr);
+  const utcMs =
+    Date.UTC(dateParts.year, dateParts.month, dateParts.day, hours, minutes, seconds) - IST_OFFSET_MS;
+  return new Date(utcMs);
+}
+
+export type EventCountdownPhase = 'COMING_SOON' | 'EVENT_LIVE' | 'COMPLETED';
+
+export interface EventCountdownState {
+  phase: EventCountdownPhase;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  isLive: boolean;
+  isCompleted: boolean;
+  startTimestampMs: number | null;
+  endTimestampMs: number | null;
+}
+
+/**
+ * Computes live countdown and event phase strictly using Asia/Kolkata (IST):
+ * - Before startTime -> COMING_SOON + countdown
+ * - From startTime (inclusive) until endTime (exclusive, e.g. 9:00 AM to 4:59:59 PM) -> EVENT_LIVE
+ * - At/after endTime (e.g. 5:00 PM onwards) -> COMPLETED
+ */
+export function getEventCountdownState(
+  event?: Pick<EventItem, 'date' | 'endDate' | 'startTime' | 'endTime'> | null,
+  nowMs: number = Date.now()
+): EventCountdownState {
+  if (!event?.date) {
+    return {
+      phase: 'COMING_SOON',
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      isLive: false,
+      isCompleted: false,
+      startTimestampMs: null,
+      endTimestampMs: null
+    };
+  }
 
   const startDt = parseEventDateTime(event.date, event.startTime || '09:00 AM');
   if (!startDt) {
-    return event.registrationStatus === 'closed' ? 'Completed' : 'Upcoming';
+    return {
+      phase: 'COMING_SOON',
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      isLive: false,
+      isCompleted: false,
+      startTimestampMs: null,
+      endTimestampMs: null
+    };
   }
 
-  const endDateStr = event.endDate && event.endDate.trim() ? event.endDate : event.date;
-  const endDt =
-    parseEventDateTime(endDateStr, event.endTime || '05:00 PM') ||
-    new Date(startDt.getTime() + 8 * 3600 * 1000);
+  const endDateInput = event.endDate && String(event.endDate).trim() ? event.endDate : event.date;
+  const parsedEndDt = parseEventDateTime(endDateInput, event.endTime || '05:00 PM');
+  const startMs = startDt.getTime();
+  // Ensure endMs is strictly after startMs (defaults to +8h if endTime wasn't valid)
+  const endMs =
+    parsedEndDt && parsedEndDt.getTime() > startMs
+      ? parsedEndDt.getTime()
+      : startMs + 8 * 3600 * 1000;
 
-  const now = new Date();
-  if (now < startDt) return 'Upcoming';
-  if (now >= startDt && now <= endDt) return 'Ongoing';
-  return 'Completed';
+  if (nowMs < startMs) {
+    const totalSeconds = Math.max(0, Math.floor((startMs - nowMs) / 1000));
+    const days = Math.floor(totalSeconds / (3600 * 24));
+    const hours = Math.floor((totalSeconds % (3600 * 24)) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = Math.floor(totalSeconds % 60);
+    return {
+      phase: 'COMING_SOON',
+      days,
+      hours,
+      minutes,
+      seconds,
+      isLive: false,
+      isCompleted: false,
+      startTimestampMs: startMs,
+      endTimestampMs: endMs
+    };
+  }
+
+  if (nowMs >= startMs && nowMs < endMs) {
+    return {
+      phase: 'EVENT_LIVE',
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      isLive: true,
+      isCompleted: false,
+      startTimestampMs: startMs,
+      endTimestampMs: endMs
+    };
+  }
+
+  return {
+    phase: 'COMPLETED',
+    days: 0,
+    hours: 0,
+    minutes: 0,
+    seconds: 0,
+    isLive: false,
+    isCompleted: true,
+    startTimestampMs: startMs,
+    endTimestampMs: endMs
+  };
+}
+
+export function computeEventLifecycleStatus(event: EventItem, nowMs: number = Date.now()): EventLifecycleStatus {
+  if (event.isArchived) return 'Archived';
+
+  const countdown = getEventCountdownState(event, nowMs);
+  if (!countdown.startTimestampMs) {
+    return event.registrationStatus === 'closed' ? 'Completed' : 'Upcoming';
+  }
+  if (countdown.phase === 'EVENT_LIVE') return 'Ongoing';
+  if (countdown.phase === 'COMPLETED') return 'Completed';
+  return 'Upcoming';
 }
 
 function sanitizeForFirestore<T>(data: T): T {

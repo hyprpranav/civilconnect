@@ -4,9 +4,16 @@ import {
   EventResourcePerson,
   EventCoordinator,
   EventCustomField,
-  EventRegistrationStatus
+  EventRegistrationStatus,
+  EventTimelineItem,
+  EventJuryCriterion
 } from '../../types';
 import { eventService } from '../../services/eventService';
+import {
+  DEFAULT_TECH4TMRW_TIMELINE,
+  DEFAULT_TECH4TMRW_TIMELINE_NOTE,
+  DEFAULT_TECH4TMRW_JURY_CRITERIA
+} from '../../data/eventDefaults';
 import {
   X,
   Calendar,
@@ -174,6 +181,9 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   const [termsAndConditions, setTermsAndConditions] = useState('');
   const [additionalInstructions, setAdditionalInstructions] = useState('');
   const [customFields, setCustomFields] = useState<EventCustomField[]>([]);
+  const [timeline, setTimeline] = useState<EventTimelineItem[]>([]);
+  const [timelineNote, setTimelineNote] = useState('');
+  const [juryCriteria, setJuryCriteria] = useState<EventJuryCriterion[]>([]);
 
   // Initialize / Populate form whenever modal opens or editingEvent changes
   useEffect(() => {
@@ -273,6 +283,31 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setTermsAndConditions(editingEvent.termsAndConditions || '');
       setAdditionalInstructions(editingEvent.additionalInstructions || '');
       setCustomFields(editingEvent.customFields ? editingEvent.customFields.map(f => ({ ...f })) : []);
+
+      const isTech4TmrwEdit =
+        (editingEvent.slug || '').toLowerCase() === 'tech4tmrw' ||
+        editingEvent.id === 'event-1797255182171-bcfw';
+      setTimeline(
+        editingEvent.timeline && editingEvent.timeline.length > 0
+          ? editingEvent.timeline.map(item => ({ ...item }))
+          : isTech4TmrwEdit
+            ? DEFAULT_TECH4TMRW_TIMELINE.map(item => ({ ...item }))
+            : []
+      );
+      setTimelineNote(
+        editingEvent.timelineNote !== undefined
+          ? editingEvent.timelineNote
+          : isTech4TmrwEdit
+            ? DEFAULT_TECH4TMRW_TIMELINE_NOTE
+            : ''
+      );
+      setJuryCriteria(
+        editingEvent.juryCriteria && editingEvent.juryCriteria.length > 0
+          ? editingEvent.juryCriteria.map(c => ({ ...c }))
+          : isTech4TmrwEdit
+            ? DEFAULT_TECH4TMRW_JURY_CRITERIA.map(c => ({ ...c }))
+            : []
+      );
     } else {
       // Fresh Create Mode Defaults
       const newId = `event-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -333,6 +368,9 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       setTermsAndConditions('');
       setAdditionalInstructions('');
       setCustomFields([]);
+      setTimeline([]);
+      setTimelineNote('');
+      setJuryCriteria([]);
     }
   }, [isOpen, editingEvent]);
 
@@ -591,6 +629,22 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         brochureName: finalBrochureName || undefined,
         termsAndConditions: termsAndConditions.trim() || undefined,
         additionalInstructions: additionalInstructions.trim() || undefined,
+        timeline: timeline
+          .map(item => ({
+            ...item,
+            time: item.time.trim(),
+            title: item.title.trim(),
+            description: (item.description || '').trim() || undefined
+          }))
+          .filter(item => item.time || item.title),
+        timelineNote: timelineNote.trim() || undefined,
+        juryCriteria: juryCriteria
+          .map(crit => ({
+            ...crit,
+            title: crit.title.trim(),
+            description: (crit.description || '').trim() || undefined
+          }))
+          .filter(crit => crit.title),
 
         isArchived: editingEvent?.isArchived || false,
         createdAt: editingEvent?.createdAt || new Date().toISOString(),
@@ -1748,6 +1802,182 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                           onClick={() => setCustomFields(prev => prev.filter(f => f.id !== cf.id))}
                           className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
                           title="Remove field"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Centralized Event Schedule Timeline */}
+                <div className="pt-4 border-t border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h5 className="font-extrabold text-slate-900 text-xs sm:text-sm">Event Schedule Timeline</h5>
+                      <p className="text-[11px] text-slate-500">
+                        Manage the public landing page schedule cards in chronological order.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTimeline(prev => [
+                          ...prev,
+                          {
+                            id: `tl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            time: '',
+                            title: '',
+                            description: ''
+                          }
+                        ])
+                      }
+                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Timeline Slot</span>
+                    </button>
+                  </div>
+
+                  {timeline.map((slot, idx) => (
+                    <div
+                      key={slot.id}
+                      className="p-3 bg-slate-50 border border-slate-200 rounded-2xl grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                    >
+                      <div className="sm:col-span-3">
+                        <label className="block font-bold text-slate-700 mb-1">Time #{idx + 1}</label>
+                        <input
+                          type="text"
+                          value={slot.time}
+                          onChange={e =>
+                            setTimeline(prev =>
+                              prev.map(item => (item.id === slot.id ? { ...item, time: e.target.value } : item))
+                            )
+                          }
+                          placeholder="e.g. 9:00 AM - 10:00 AM"
+                          className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <label className="block font-bold text-slate-700 mb-1">Activity Title</label>
+                        <input
+                          type="text"
+                          value={slot.title}
+                          onChange={e =>
+                            setTimeline(prev =>
+                              prev.map(item => (item.id === slot.id ? { ...item, title: e.target.value } : item))
+                            )
+                          }
+                          placeholder="Welcome & Introduction"
+                          className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-4">
+                        <label className="block font-bold text-slate-700 mb-1">Short Description</label>
+                        <input
+                          type="text"
+                          value={slot.description || ''}
+                          onChange={e =>
+                            setTimeline(prev =>
+                              prev.map(item => (item.id === slot.id ? { ...item, description: e.target.value } : item))
+                            )
+                          }
+                          placeholder="Concise session summary..."
+                          className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setTimeline(prev => prev.filter(item => item.id !== slot.id))}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                          title="Remove slot"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Timeline Footnote</label>
+                    <input
+                      type="text"
+                      value={timelineNote}
+                      onChange={e => setTimelineNote(e.target.value)}
+                      placeholder="Optional note shown below the timeline..."
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Jury Evaluation Dimensions */}
+                <div className="pt-4 border-t border-slate-200 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h5 className="font-extrabold text-slate-900 text-xs sm:text-sm">Jury Evaluation Dimensions</h5>
+                      <p className="text-[11px] text-slate-500">
+                        Editable judging parameters displayed in the Jury Review &amp; Idea Pitching section.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setJuryCriteria(prev => [
+                          ...prev,
+                          {
+                            id: `jc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            title: '',
+                            description: ''
+                          }
+                        ])
+                      }
+                      className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Criterion</span>
+                    </button>
+                  </div>
+
+                  {juryCriteria.map((criterion, idx) => (
+                    <div
+                      key={criterion.id}
+                      className="p-3 bg-slate-50 border border-slate-200 rounded-2xl grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                    >
+                      <div className="sm:col-span-5">
+                        <label className="block font-bold text-slate-700 mb-1">Criterion #{idx + 1}</label>
+                        <input
+                          type="text"
+                          value={criterion.title}
+                          onChange={e =>
+                            setJuryCriteria(prev =>
+                              prev.map(c => (c.id === criterion.id ? { ...c, title: e.target.value } : c))
+                            )
+                          }
+                          placeholder="e.g. Innovation and Originality"
+                          className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-6">
+                        <label className="block font-bold text-slate-700 mb-1">Description (optional)</label>
+                        <input
+                          type="text"
+                          value={criterion.description || ''}
+                          onChange={e =>
+                            setJuryCriteria(prev =>
+                              prev.map(c => (c.id === criterion.id ? { ...c, description: e.target.value } : c))
+                            )
+                          }
+                          placeholder="What the jury evaluates..."
+                          className="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-xl"
+                        />
+                      </div>
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setJuryCriteria(prev => prev.filter(c => c.id !== criterion.id))}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-xl cursor-pointer"
+                          title="Remove criterion"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

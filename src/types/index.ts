@@ -404,6 +404,19 @@ export interface EventCustomField {
   options?: string[]; // comma-separated choices for select
 }
 
+export interface EventTimelineItem {
+  id: string;
+  time: string;
+  title: string;
+  description?: string;
+}
+
+export interface EventJuryCriterion {
+  id: string;
+  title: string;
+  description?: string;
+}
+
 export interface EventItem {
   id: string;
   // A. Basic Information
@@ -473,6 +486,11 @@ export interface EventItem {
   brochureName?: string;
   termsAndConditions?: string;
   additionalInstructions?: string;
+
+  // I. Centralized Editable Schedule Timeline & Jury Evaluation Criteria
+  timeline?: EventTimelineItem[];
+  timelineNote?: string;
+  juryCriteria?: EventJuryCriterion[];
 
   // Lifecycle & Timestamps
   isArchived?: boolean;
