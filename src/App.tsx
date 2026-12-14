@@ -36,9 +36,10 @@ export const App: React.FC = () => {
 
   const [isLoading, setIsLoading] = useState(true);
 
-  // Dedicated Public Event Route Handler (/sustainova and /events/:slug)
+  // Dedicated Public Event Route Handler (/sustainova, /<short-slug>, and /events/:slug)
   const resolvePublicEventRoute = (pathname: string): string | null => {
     const p = (pathname || '').toLowerCase().replace(/\/+$/, '');
+    if (!p || p === '/' || p === '/index.html') return null;
     if (p === '/sustainova') return 'sustainova-2026';
     if (p.startsWith('/events/')) {
       const slug = p.slice('/events/'.length).trim();
@@ -47,6 +48,12 @@ export const App: React.FC = () => {
     if (p.startsWith('/event/')) {
       const slug = p.slice('/event/'.length).trim();
       return slug || null;
+    }
+
+    const segment = p.slice(1);
+    const reservedSegments = new Set(['login', 'dashboard', 'admin', 'staff', 'officer', 'student', 'assets', 'events', 'event']);
+    if (segment && !segment.includes('/') && !segment.includes('.') && !reservedSegments.has(segment)) {
+      return segment;
     }
     return null;
   };

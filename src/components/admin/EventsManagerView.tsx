@@ -391,7 +391,7 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
   const publicUrl =
     activeEvent.slug === 'sustainova' || activeEvent.id === 'sustainova-2026'
       ? '/sustainova'
-      : `/events/${activeEvent.slug || activeEvent.id}`;
+      : `/${activeEvent.slug || activeEvent.id}`;
 
   const lifecycleStatus = computeEventLifecycleStatus(activeEvent);
 
@@ -551,6 +551,9 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                   className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-bold rounded-xl border border-blue-200 transition-colors flex items-center gap-1.5"
                 >
                   <span>View Public Page</span>
+                  <span className="font-mono text-[10px] bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                    {publicUrl}
+                  </span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
@@ -1482,9 +1485,13 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                     href={publicUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl inline-flex items-center gap-1"
+                    className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold rounded-xl inline-flex items-center gap-1.5"
                   >
-                    <Globe className="w-3.5 h-3.5" /> Public Event Page
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Public Event Page</span>
+                    <span className="font-mono text-[10px] bg-white px-1.5 py-0.5 rounded border border-blue-200">
+                      {publicUrl}
+                    </span>
                   </a>
                   {activeEvent.brochureUrl && (
                     <a

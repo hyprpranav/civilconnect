@@ -494,11 +494,35 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         }));
 
       const isSustainova = targetId === 'sustainova-2026';
+      const cleanedCustomSlug = slug
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, '-')
+        .replace(/^-|-$/g, '');
+
+      const reservedSlugs = new Set(['login', 'dashboard', 'admin', 'staff', 'officer', 'student', 'assets', 'events', 'event']);
+      if (!isSustainova && cleanedCustomSlug) {
+        if (cleanedCustomSlug === 'sustainova' || reservedSlugs.has(cleanedCustomSlug)) {
+          setIsSaving(false);
+          setActiveSection('basic');
+          setErrorMsg(`"${cleanedCustomSlug}" is a reserved portal route. Please enter a different short URL name.`);
+          return;
+        }
+        const existingEvents = await eventService.getEvents(true);
+        const duplicateSlug = existingEvents.find(
+          ev => ev.id !== targetId && (ev.slug || '').toLowerCase() === cleanedCustomSlug
+        );
+        if (duplicateSlug) {
+          setIsSaving(false);
+          setActiveSection('basic');
+          setErrorMsg(`Short URL "/${cleanedCustomSlug}" is already used by "${duplicateSlug.name}". Please choose a unique short URL.`);
+          return;
+        }
+      }
+
       const resolvedSlug = isSustainova
         ? 'sustainova'
-        : slug.trim()
-          ? slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '')
-          : await eventService.generateUniqueSlug(name.trim(), targetId);
+        : cleanedCustomSlug || (await eventService.generateUniqueSlug(shortName.trim() || name.trim(), targetId));
 
       const primarySpeaker = finalSpeakers[0];
       const parsedCap = maxCapacity.trim() ? parseInt(maxCapacity.trim(), 10) : null;
@@ -757,24 +781,51 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Public Page URL Slug {eventId === 'sustainova-2026' && '(Locked for SUSTAINOVA)'}
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <span className="px-3 py-2.5 bg-slate-100 border border-slate-200 rounded-xl text-slate-500 font-mono text-[11px]">
-                      {eventId === 'sustainova-2026' ? '/sustainova' : '/events/'}
+                {/* Highlighted Short URL Path Box */}
+                <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50/70 to-blue-50/70 border-2 border-emerald-300/90 shadow-2xs space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label className="font-extrabold text-emerald-950 text-xs sm:text-sm flex items-center gap-1.5">
+                      <span>Public Short URL Path (After Slash) *</span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold uppercase tracking-wider">
+                        {eventId === 'sustainova-2026' ? 'Locked' : 'Direct Link'}
+                      </span>
+                    </label>
+                    <span className="text-[11px] font-mono font-bold text-emerald-800 bg-white/90 px-2.5 py-0.5 rounded-lg border border-emerald-200">
+                      /{eventId === 'sustainova-2026' ? 'sustainova' : (slug.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || 'short-url')}
                     </span>
-                    {eventId !== 'sustainova-2026' && (
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="px-3 py-2.5 bg-white border border-emerald-200 rounded-xl text-emerald-900 font-mono font-bold text-xs shrink-0">
+                      {typeof window !== 'undefined' ? window.location.origin : 'https://cvlconnect.vercel.app'}/
+                    </span>
+                    {eventId === 'sustainova-2026' ? (
+                      <input
+                        type="text"
+                        value="sustainova"
+                        readOnly
+                        className="flex-1 px-3.5 py-2.5 bg-emerald-100/60 border border-emerald-300 rounded-xl font-mono font-extrabold text-emerald-950 cursor-not-allowed"
+                      />
+                    ) : (
                       <input
                         type="text"
                         value={slug}
-                        onChange={e => setSlug(e.target.value)}
-                        placeholder="auto-generated-from-title"
-                        className="flex-1 px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
+                        onChange={e =>
+                          setSlug(
+                            e.target.value
+                              .toLowerCase()
+                              .replace(/\s+/g, '-')
+                              .replace(/[^a-z0-9-]/g, '')
+                          )
+                        }
+                        placeholder="e.g. technova26 (short link name, separate from header title)"
+                        className="flex-1 px-3.5 py-2.5 bg-white border-2 border-emerald-400 rounded-xl font-mono font-extrabold text-sm text-emerald-950 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 shadow-2xs"
                       />
                     )}
                   </div>
+                  <p className="text-[11px] text-emerald-900/80 font-medium">
+                    This short name controls only the web link (like <code className="bg-white/80 px-1 rounded font-mono font-bold">/sustainova</code>). Your full <strong>Event Title</strong> above will still appear in the page header.
+                  </p>
                 </div>
               </div>
             )}

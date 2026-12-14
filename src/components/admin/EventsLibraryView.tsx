@@ -174,7 +174,7 @@ export const EventsLibraryView: React.FC<EventsLibraryViewProps> = ({
 
           const publicUrl = ev.slug === 'sustainova' || ev.id === 'sustainova-2026'
             ? '/sustainova'
-            : `/events/${ev.slug || ev.id}`;
+            : `/${ev.slug || ev.id}`;
 
           return (
             <div

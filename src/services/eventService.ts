@@ -488,15 +488,20 @@ class EventService {
   }
 
   public async generateUniqueSlug(baseName: string, excludeEventId?: string): Promise<string> {
-    const base =
+    const reserved = new Set(['login', 'dashboard', 'admin', 'staff', 'officer', 'student', 'assets', 'events', 'event', 'sustainova']);
+    let base =
       baseName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || `event-${Date.now()}`;
+    if (reserved.has(base) && excludeEventId !== 'sustainova-2026') {
+      base = `${base}-event`;
+    }
     const events = await this.getEvents(true);
     let candidate = base;
     let suffix = 2;
     while (
+      reserved.has(candidate) ||
       events.some(
         e => e.id !== excludeEventId && (e.slug || '').toLowerCase() === candidate
       )
