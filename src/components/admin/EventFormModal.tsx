@@ -1331,7 +1331,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                 <div className="border-b border-slate-100 pb-2">
                   <h4 className="text-sm font-extrabold text-slate-900">G. Event Background & Visual Customization</h4>
                   <p className="text-[11px] text-slate-500">
-                    Upload custom responsive backgrounds and branding images to Firebase Storage. Existing images are retained if you do not replace them.
+                    Upload custom responsive backgrounds and branding images to Cloudinary Cloud CDN. Existing images are retained if you do not replace them.
                   </p>
                 </div>
 
@@ -1717,7 +1717,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
                   {saveStepLabel}
                 </span>
               ) : (
-                <span>Stored permanently in Firebase Firestore & Storage</span>
+                <span>Stored permanently in Firebase Firestore & Cloudinary Cloud CDN</span>
               )}
             </div>
 

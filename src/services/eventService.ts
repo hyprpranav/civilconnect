@@ -321,27 +321,7 @@ class EventService {
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
     const storagePath = `events/${eventId}/${assetType}_${Date.now()}_${safeName}`;
 
-    // 1. Primary: Firebase Storage
-    const storage = getFirebaseStorage();
-    if (storage) {
-      try {
-        const storageRef = ref(storage, storagePath);
-        const snapshot = await uploadBytes(storageRef, file, {
-          contentType: file.type || (isDocument ? 'application/pdf' : 'image/png')
-        });
-        const downloadUrl = await getDownloadURL(snapshot.ref);
-        return {
-          success: true,
-          url: downloadUrl,
-          provider: 'firebase-storage',
-          storagePath
-        };
-      } catch (storageErr: any) {
-        console.warn('[EventService] Firebase Storage upload failed, trying Cloudinary cloud CDN:', storageErr?.code || storageErr?.message);
-      }
-    }
-
-    // 2. Cloud Fallback: Cloudinary CDN (permanent cloud URL, never localStorage)
+    // 1. Primary: Cloudinary Cloud CDN (works on Free Spark Firebase plan without Blaze billing)
     const cloudConfig = getSavedCloudinaryConfig();
     if (cloudConfig?.cloudName && cloudConfig?.uploadPreset) {
       try {
@@ -369,18 +349,35 @@ class EventService {
           success: true,
           url: data.secure_url,
           provider: 'cloudinary',
-          note: 'Uploaded via Cloudinary Cloud CDN (Firebase Storage bucket is not provisioned yet).'
+          note: 'Uploaded to Cloudinary Cloud CDN permanently.'
         };
       } catch (cloudErr: any) {
-        console.warn('[EventService] Cloudinary upload fallback issue:', cloudErr?.message);
-        if (isDocument) {
-          throw new Error(`PDF upload failed: ${cloudErr?.message || 'Cloud Storage unavailable'}`);
-        }
+        console.warn('[EventService] Cloudinary upload note, checking secondary fallback:', cloudErr?.message);
+      }
+    }
+
+    // 2. Optional Secondary: Firebase Storage (only used if Cloudinary failed and Storage bucket is provisioned)
+    const storage = getFirebaseStorage();
+    if (storage) {
+      try {
+        const storageRef = ref(storage, storagePath);
+        const snapshot = await uploadBytes(storageRef, file, {
+          contentType: file.type || (isDocument ? 'application/pdf' : 'image/png')
+        });
+        const downloadUrl = await getDownloadURL(snapshot.ref);
+        return {
+          success: true,
+          url: downloadUrl,
+          provider: 'firebase-storage',
+          storagePath
+        };
+      } catch (storageErr: any) {
+        console.warn('[EventService] Firebase Storage fallback skipped:', storageErr?.code || storageErr?.message);
       }
     }
 
     if (isDocument) {
-      throw new Error('Firebase Storage and Cloudinary CDN are unavailable for PDF upload.');
+      throw new Error('Could not upload PDF brochure. Please verify your internet connection or Cloudinary preset.');
     }
 
     // 3. Resilient Image Fallback: compress cleanly and store directly inside the Firestore event document
