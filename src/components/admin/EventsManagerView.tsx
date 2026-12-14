@@ -94,6 +94,14 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
   const [deletePinError, setDeletePinError] = useState<string | null>(null);
   const [isDeletingRegs, setIsDeletingRegs] = useState(false);
 
+  // 2-Step GitHub/Vercel-Style Delete Event Permanently State (Secret PIN: 927624)
+  const [isDeleteEventModalOpen, setIsDeleteEventModalOpen] = useState(false);
+  const [deleteEventStep, setDeleteEventStep] = useState<1 | 2>(1);
+  const [deleteEventConfirmName, setDeleteEventConfirmName] = useState('');
+  const [deleteEventPinInput, setDeleteEventPinInput] = useState('');
+  const [deleteEventError, setDeleteEventError] = useState<string | null>(null);
+  const [isDeletingEvent, setIsDeletingEvent] = useState(false);
+
   // Notifications
   const [feedbackMessage, setFeedbackMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -241,6 +249,59 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
       setDeletePinError(err?.message || 'Failed to delete registrations from cloud database.');
     } finally {
       setIsDeletingRegs(false);
+    }
+  };
+
+  // Handle 2-Step Permanent Event Deletion (Step 1: Event Name match, Step 2: Secret PIN 927624)
+  const openDeleteEventModal = () => {
+    setDeleteEventStep(1);
+    setDeleteEventConfirmName('');
+    setDeleteEventPinInput('');
+    setDeleteEventError(null);
+    setIsDeleteEventModalOpen(true);
+  };
+
+  const handleDeleteEventStep1Next = (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteEventError(null);
+    if (deleteEventConfirmName.trim() !== activeEvent.name.trim()) {
+      setDeleteEventError(`Please type the exact event name "${activeEvent.name}" to continue.`);
+      return;
+    }
+    setDeleteEventStep(2);
+  };
+
+  const handleConfirmDeleteEventPermanently = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteEventError(null);
+
+    if (deleteEventConfirmName.trim() !== activeEvent.name.trim()) {
+      setDeleteEventStep(1);
+      setDeleteEventError(`Event name confirmation mismatch.`);
+      return;
+    }
+
+    if (deleteEventPinInput.trim() !== '927624') {
+      setDeleteEventError('Invalid 6-digit Secret PIN Code. Only authorized personnel can permanently delete events.');
+      return;
+    }
+
+    setIsDeletingEvent(true);
+    try {
+      const deletedName = activeEvent.name;
+      const result = await eventService.deleteEventPermanently(activeEvent.id);
+      setIsDeleteEventModalOpen(false);
+      setDeleteEventConfirmName('');
+      setDeleteEventPinInput('');
+      setDeleteEventError(null);
+      setViewMode('library');
+      showNotification(
+        `Event "${deletedName}" (${result.deletedRegs} registration(s), ${result.deletedAttendance} attendance record(s)) has been permanently deleted from Firebase Firestore.`
+      );
+    } catch (err: any) {
+      setDeleteEventError(err?.message || 'Failed to delete event permanently.');
+    } finally {
+      setIsDeletingEvent(false);
     }
   };
 
@@ -1442,6 +1503,42 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                   <span>Last Updated: {formatDisplayTimestamp(activeEvent.updatedAt || activeEvent.createdAt)}</span>
                 </div>
               </div>
+
+              {/* Danger Zone — GitHub / Vercel Style Permanent Event Deletion (Bottom of Event Details) */}
+              <div className="lg:col-span-2 bg-rose-50/60 rounded-2xl border-2 border-rose-200 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0" />
+                    <h3 className="text-sm font-extrabold text-rose-950">
+                      Danger Zone — Delete This Event Permanently
+                    </h3>
+                  </div>
+                  {activeEvent.id === 'sustainova-2026' ? (
+                    <p className="text-xs text-rose-800/90 max-w-2xl">
+                      <strong>Flagship Event Protected:</strong> SUSTAINOVA 2026 historical event record cannot be deleted to safeguard institutional archives. You can reset registrations if needed using the top bar button.
+                    </p>
+                  ) : (
+                    <p className="text-xs text-rose-800/90 max-w-2xl">
+                      Once you delete <strong>"{activeEvent.name}"</strong>, there is no going back. This permanently removes the event configuration along with its <strong>{registrations.length} registration(s)</strong> and <strong>{attendanceRecords.length} attendance record(s)</strong> from Firebase Firestore (2-Step Verification + Secret PIN required).
+                    </p>
+                  )}
+                </div>
+
+                {activeEvent.id === 'sustainova-2026' ? (
+                  <span className="px-4 py-2 bg-white border border-rose-200 text-rose-700 font-bold rounded-xl text-xs shrink-0 self-start sm:self-center">
+                    Protected Flagship Event
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openDeleteEventModal}
+                    className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white font-extrabold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-2 shrink-0 self-start sm:self-center cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span>Delete This Event</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -1696,6 +1793,188 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 2-STEP GITHUB/VERCEL-STYLE PERMANENT EVENT DELETION MODAL (PIN: 927624) */}
+      {/* ========================================================================= */}
+      {isDeleteEventModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-rose-200">
+            {/* Modal Header */}
+            <div className="bg-rose-50 border-b border-rose-100 p-4 sm:p-5 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center border border-rose-200 shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-extrabold text-rose-950 leading-tight">
+                    Delete Event Permanently
+                  </h3>
+                  <p className="text-[11px] text-rose-700 font-bold">
+                    Step {deleteEventStep} of 2 — Verification Required
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingEvent}
+                onClick={() => setIsDeleteEventModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Step Progress Indicator */}
+            <div className="px-5 pt-4 flex items-center gap-2 text-[11px] font-bold">
+              <span className={`flex-1 py-1.5 text-center rounded-lg border ${
+                deleteEventStep === 1 ? 'bg-rose-600 text-white border-rose-600' : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+              }`}>
+                1. Confirm Event Name
+              </span>
+              <span className={`flex-1 py-1.5 text-center rounded-lg border ${
+                deleteEventStep === 2 ? 'bg-rose-600 text-white border-rose-600' : 'bg-slate-50 text-slate-500 border-slate-200'
+              }`}>
+                2. Secret PIN Code
+              </span>
+            </div>
+
+            {/* Step 1: Type Exact Event Name */}
+            {deleteEventStep === 1 && (
+              <form onSubmit={handleDeleteEventStep1Next} className="p-5 sm:p-6 space-y-4">
+                <div className="bg-rose-50/80 border border-rose-200 rounded-2xl p-3.5 text-xs text-rose-900 space-y-1.5 leading-relaxed">
+                  <p className="font-extrabold text-rose-950">
+                    Warning: Permanent & Irreversible Action
+                  </p>
+                  <p>
+                    This will permanently delete <strong>{activeEvent.name}</strong>, along with its{' '}
+                    <strong>{registrations.length} registration(s)</strong> and{' '}
+                    <strong>{attendanceRecords.length} attendance record(s)</strong>. Other events and your 97 student records will NOT be touched.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-800">
+                    To confirm, type <span className="font-mono bg-slate-100 px-1.5 py-0.5 rounded border border-slate-300 text-rose-700 select-all">{activeEvent.name}</span> below:
+                  </label>
+                  <input
+                    type="text"
+                    value={deleteEventConfirmName}
+                    onChange={(e) => {
+                      setDeleteEventConfirmName(e.target.value);
+                      if (deleteEventError) setDeleteEventError(null);
+                    }}
+                    placeholder={activeEvent.name}
+                    autoFocus
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-600 focus:bg-white"
+                  />
+                </div>
+
+                {deleteEventError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
+                    <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{deleteEventError}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsDeleteEventModalOpen(false)}
+                    className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={deleteEventConfirmName.trim() !== activeEvent.name.trim()}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs disabled:opacity-40 cursor-pointer"
+                  >
+                    Continue to Step 2 →
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Step 2: Secret PIN Code (927624) */}
+            {deleteEventStep === 2 && (
+              <form onSubmit={handleConfirmDeleteEventPermanently} className="p-5 sm:p-6 space-y-4">
+                <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-amber-900">
+                  <KeyRound className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-amber-950">Final Security Authorization</p>
+                    <p>
+                      Event <strong>"{activeEvent.name}"</strong> confirmed. Enter the 6-digit Secret PIN Code to permanently erase this event from Firebase Firestore.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Enter 6-Digit Secret PIN Code *
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                      <KeyRound className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="password"
+                      maxLength={6}
+                      value={deleteEventPinInput}
+                      onChange={(e) => {
+                        setDeleteEventPinInput(e.target.value.replace(/\D/g, ''));
+                        if (deleteEventError) setDeleteEventError(null);
+                      }}
+                      placeholder="Enter 6-Digit Secret PIN"
+                      autoFocus
+                      disabled={isDeletingEvent}
+                      className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono tracking-widest text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-600 focus:bg-white"
+                    />
+                  </div>
+                </div>
+
+                {deleteEventError && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center gap-2">
+                    <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>{deleteEventError}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 flex items-center justify-between gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isDeletingEvent}
+                    onClick={() => {
+                      setDeleteEventStep(1);
+                      setDeleteEventError(null);
+                    }}
+                    className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer disabled:opacity-50"
+                  >
+                    ← Back
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isDeletingEvent || deleteEventPinInput.trim().length < 6}
+                    className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold rounded-xl shadow-xs flex items-center gap-1.5 disabled:opacity-40 cursor-pointer"
+                  >
+                    {isDeletingEvent ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>Deleting Forever...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>I understand, delete this event</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

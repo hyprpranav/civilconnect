@@ -621,6 +621,63 @@ class EventService {
     return normalizeEventDoc(updatedSnap.data(), id);
   }
 
+  public async deleteEventPermanently(id: string): Promise<{ success: boolean; deletedRegs: number; deletedAttendance: number }> {
+    if (id === 'sustainova-2026') {
+      throw new Error('The flagship SUSTAINOVA event is permanently protected and cannot be deleted.');
+    }
+
+    const db = getFirestoreDb();
+    if (!db) {
+      throw new Error('Cloud database connection is not available. Please verify your internet connection.');
+    }
+
+    try {
+      let deletedRegs = 0;
+      let deletedAttendance = 0;
+
+      // 1. Delete all registrations strictly belonging to this event
+      const regSnap = await getDocs(collection(db, 'event_registrations'));
+      const regDeletions: Promise<void>[] = [];
+      regSnap.forEach(d => {
+        const data = d.data();
+        if (recordBelongsToEvent(data.eventId, d.id, id)) {
+          regDeletions.push(deleteDoc(doc(db, 'event_registrations', d.id)));
+          deletedRegs++;
+        }
+      });
+      await Promise.all(regDeletions);
+
+      // 2. Delete all attendance records strictly belonging to this event
+      const attSnap = await getDocs(collection(db, 'event_attendance'));
+      const attDeletions: Promise<void>[] = [];
+      attSnap.forEach(d => {
+        const data = d.data();
+        if (recordBelongsToEvent(data.eventId, d.id, id)) {
+          attDeletions.push(deleteDoc(doc(db, 'event_attendance', d.id)));
+          deletedAttendance++;
+        }
+      });
+      await Promise.all(attDeletions);
+
+      // 3. Delete the event document itself from Firebase Firestore
+      await deleteDoc(doc(db, 'events', id));
+
+      // 4. Clean local cache
+      try {
+        const storedEvents = localStorage.getItem(STORAGE_KEYS.EVENTS);
+        if (storedEvents) {
+          const parsed = JSON.parse(storedEvents) as EventItem[];
+          localStorage.setItem(STORAGE_KEYS.EVENTS, JSON.stringify(parsed.filter(e => e.id !== id)));
+        }
+      } catch {}
+
+      return { success: true, deletedRegs, deletedAttendance };
+    } catch (err: any) {
+      console.error('[EventService] deleteEventPermanently error:', err);
+      throw new Error(`Failed to permanently delete event from Firebase Firestore: ${err?.message || 'Database error'}`);
+    }
+  }
+
   public subscribeToEvents(callback: (events: EventItem[]) => void): () => void {
     const db = getFirestoreDb();
     if (!db) {

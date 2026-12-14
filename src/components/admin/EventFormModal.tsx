@@ -636,7 +636,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
+        <form noValidate onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0">
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs">
             {errorMsg && (
               <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-800 flex items-center gap-2.5 font-semibold">
