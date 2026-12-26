@@ -302,7 +302,7 @@ export const PortalLoader: React.FC<PortalLoaderProps> = ({
               <p className="text-[11px] sm:text-xs text-slate-700 font-semibold">{subMessage}</p>
             )}
             <div className="w-full h-1.5 bg-slate-200/80 rounded-full overflow-hidden">
-              <div className="h-full w-1/2 bg-gradient-to-r from-amber-500 via-orange-500 to-blue-600 rounded-full civil-server-bar" />
+              <div className="h-full w-1/2 bg-linear-to-r from-amber-500 via-orange-500 to-blue-600 rounded-full civil-server-bar" />
             </div>
           </div>
         </div>
@@ -313,8 +313,8 @@ export const PortalLoader: React.FC<PortalLoaderProps> = ({
   return (
     <div
       className={`${
-        fullScreen ? 'fixed inset-0 z-50 min-h-screen' : 'py-10 min-h-[260px]'
-      } flex flex-col items-center justify-center select-none font-sans transition-all duration-300 relative overflow-hidden`}
+        fullScreen ? 'fixed inset-0 z-50' : 'relative py-10 min-h-[260px]'
+      } flex flex-col items-center justify-center select-none font-sans transition-all duration-300 overflow-hidden`}
       role="status"
       aria-live="polite"
     >
@@ -347,7 +347,7 @@ export const PortalLoader: React.FC<PortalLoaderProps> = ({
 
           <div className="pt-1 w-full max-w-[260px] mx-auto">
             <div className="w-full h-1.5 bg-white/80 border border-slate-200/80 rounded-full overflow-hidden shadow-2xs">
-              <div className="h-full w-1/2 bg-gradient-to-r from-amber-500 via-orange-500 to-blue-600 rounded-full civil-server-bar" />
+              <div className="h-full w-1/2 bg-linear-to-r from-amber-500 via-orange-500 to-blue-600 rounded-full civil-server-bar" />
             </div>
           </div>
         </div>

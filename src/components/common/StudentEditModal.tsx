@@ -10,11 +10,7 @@ import {
   Lock, 
   User, 
   Phone, 
-  Mail, 
   Calendar, 
-  Building2, 
-  Sparkles, 
-  ShieldCheck, 
   AlertCircle, 
   CheckCircle2 
 } from 'lucide-react';
