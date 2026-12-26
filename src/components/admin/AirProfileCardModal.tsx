@@ -4,6 +4,7 @@ import { storageService } from '../../services/storageService';
 import { cloudinaryService } from '../../services/cloudinaryService';
 import { TeamDetailsModal } from '../common/TeamDetailsModal';
 import { getGradeBadgeColor } from '../common/InterviewEvaluationModal';
+import { CivilMiniLoader } from '../common/PortalLoader';
 import { 
   X, 
   User, 
@@ -26,7 +27,6 @@ import {
   Globe,
   Camera,
   Trash2,
-  Loader2,
   Hash,
   Eye,
   Crown,
@@ -295,7 +295,7 @@ Domain: ${student.teamPreferences?.preferredTechnicalDomain || 'N/A'}`;
               {canEditPhoto && (
                 isUploadingPhoto ? (
                   <div className="absolute inset-0 bg-slate-950/75 flex items-center justify-center text-white">
-                    <Loader2 className="w-6 h-6 animate-spin text-teal-300" />
+                    <CivilMiniLoader className="w-6 h-6 text-amber-300" />
                   </div>
                 ) : (
                   <div className="absolute inset-0 bg-slate-950/70 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-1 transition-opacity p-1">

@@ -272,7 +272,12 @@ export const App: React.FC = () => {
   }
 
   if (isLoading) {
-    return <PortalLoader message="CIVIL CONNECT" subMessage="Synchronizing real-time workspace..." />;
+    return (
+      <PortalLoader
+        message="Connecting to Civil Connect Server..."
+        subMessage="Synchronizing live workspace & cloud database..."
+      />
+    );
   }
 
   return (

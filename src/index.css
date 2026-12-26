@@ -191,143 +191,119 @@ main .bg-slate-100 {
 }
 
 /* ==========================================================================
-   From Uiverse.io by Pradeepsaranbishnoi - Character Loading Animation
+   CIVIL CONNECT - Engineer & Tower Crane Vector Loading Animation
    ========================================================================== */
-.uiverse-eye,
-.eye {
-  width: 20px;
-  height: 8px;
-  background-color: rgba(240, 220, 220, 1);
-  border-radius: 0px 0px 20px 20px;
-  position: relative;
-  left: 10px;
-  top: 40px;
-  box-shadow: 40px 0px 0px 0px rgba(240, 220, 220, 1);
+.civil-engineer-body {
+  transform-origin: 116px 280px;
+  animation: civilEngineerBob 2.2s ease-in-out infinite;
 }
 
-.uiverse-head,
-.head {
-  backface-visibility: hidden;
-  position: relative;
-  margin: -250px auto;
-  width: 80px;
-  height: 80px;
-  background-color: #111;
-  border-radius: 50px;
-  box-shadow: inset -4px 2px 0px 0px rgba(240, 220, 220, 1);
-  animation: headAnim 1.5s infinite alternate;
-  animation-timing-function: ease-out;
+.civil-engineer-head {
+  transform-origin: 116px 92px;
+  animation: civilHeadTilt 2.2s ease-in-out infinite;
 }
 
-.uiverse-body,
-.body {
-  position: relative;
-  margin: 90px auto;
-  width: 140px;
-  height: 120px;
-  background-color: #111;
-  border-radius: 50px/25px;
-  box-shadow: inset -5px 2px 0px 0px rgba(240, 220, 220, 1);
-  animation: bodyAnim 1.5s infinite alternate;
-  animation-timing-function: ease-out;
+.civil-arm-wave {
+  transform-origin: 84px 112px;
+  animation: civilArmWave 1.8s ease-in-out infinite;
 }
 
-@keyframes headAnim {
-  0% {
-    top: 0px;
+.civil-arm-point {
+  transform-origin: 148px 118px;
+  animation: civilArmPoint 2.2s ease-in-out infinite;
+}
+
+.civil-crane-hoist {
+  animation: civilCraneHoist 2.4s ease-in-out infinite;
+}
+
+.civil-mini-hoist {
+  animation: civilMiniHoist 1.4s ease-in-out infinite;
+}
+
+.civil-bricks-stack {
+  animation: civilBricksPulse 2.4s ease-in-out infinite;
+}
+
+.civil-server-bar {
+  animation: civilServerProgress 1.6s ease-in-out infinite;
+}
+
+@keyframes civilEngineerBob {
+  0%, 100% {
+    transform: translateY(0px);
   }
   50% {
-    top: 10px;
-  }
-  100% {
-    top: 0px;
+    transform: translateY(-2.5px);
   }
 }
 
-@keyframes bodyAnim {
-  0% {
-    top: -5px;
+@keyframes civilHeadTilt {
+  0%, 100% {
+    transform: rotate(0deg);
   }
   50% {
-    top: 10px;
-  }
-  100% {
-    top: -5px;
+    transform: rotate(2.5deg);
   }
 }
 
-.uiverse-circ,
-.circ {
-  backface-visibility: hidden;
-  margin: 0 auto;
-  width: 180px;
-  height: 180px;
-  border-radius: 0px 0px 50px 50px;
-  position: relative;
-  z-index: 1;
-  overflow: hidden;
+@keyframes civilArmWave {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-11deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+  75% {
+    transform: rotate(-9deg);
+  }
 }
 
-.uiverse-hands,
-.hands {
-  margin-top: 140px;
-  width: 120px;
-  height: 120px;
-  position: absolute;
-  background-color: #111;
-  border-radius: 20px;
-  box-shadow: -1px -4px 0px 0px rgba(240, 220, 220, 1);
-  transform: rotate(45deg);
-  top: 75%;
-  left: 16%;
-  z-index: 1;
-  animation: bodyAnim 1.5s infinite alternate;
-  animation-timing-function: ease-out;
+@keyframes civilArmPoint {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-3.5deg);
+  }
 }
 
-.uiverse-load,
-.load {
-  position: absolute;
-  width: 7ch;
-  height: 32px;
-  text-align: left;
-  line-height: 32px;
-  margin: -10px auto;
-  font-family: 'Julius Sans One', sans-serif;
-  font-size: 26px;
-  font-weight: 600;
-  letter-spacing: 2px;
-  color: #334155;
-  left: 4%;
-  top: 5%;
-  animation: fontAnim 3.75s infinite;
-  animation-timing-function: ease-out;
-  word-wrap: break-word;
-  display: block;
-  overflow: hidden;
+@keyframes civilCraneHoist {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(22px);
+  }
 }
 
-@keyframes fontAnim {
+@keyframes civilMiniHoist {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(3px);
+  }
+}
+
+@keyframes civilBricksPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes civilServerProgress {
   0% {
-    width: 7ch;
-  }
-  16% {
-    width: 8ch;
-  }
-  32% {
-    width: 9ch;
-  }
-  48% {
-    width: 10ch;
-  }
-  64% {
-    width: 11ch;
-  }
-  80% {
-    width: 12ch;
+    transform: translateX(-100%);
   }
   100% {
-    width: 13ch;
+    transform: translateX(220%);
   }
 }
 

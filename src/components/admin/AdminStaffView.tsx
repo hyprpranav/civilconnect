@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { UserAccount, ALL_DEPARTMENTS, Department } from '../../types';
 import { storageService } from '../../services/storageService';
 import { saveUserCredential } from '../../services/authService';
+import { CivilMiniLoader } from '../common/PortalLoader';
 import { 
   ShieldCheck, 
   Key, 
@@ -346,7 +347,7 @@ export const AdminStaffView: React.FC<AdminStaffViewProps> = ({
             className="p-2 text-slate-600 hover:text-slate-900 hover:bg-white rounded-xl border border-slate-200 shadow-2xs transition-colors cursor-pointer"
             title="Refresh Directory"
           >
-            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-blue-600' : ''}`} />
+            {isLoading ? <CivilMiniLoader className="w-4 h-4 text-blue-600" /> : <RefreshCw className="w-4 h-4" />}
           </button>
           {currentUser.role !== 'OFFICER' && (
             <button
@@ -741,7 +742,7 @@ export const AdminStaffView: React.FC<AdminStaffViewProps> = ({
                 disabled={isResetting || !newPassword.trim()}
                 className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
               >
-                {isResetting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Key className="w-3.5 h-3.5" />}
+                {isResetting ? <CivilMiniLoader className="w-3.5 h-3.5" /> : <Key className="w-3.5 h-3.5" />}
                 <span>Save New Password</span>
               </button>
             </div>
@@ -783,7 +784,7 @@ export const AdminStaffView: React.FC<AdminStaffViewProps> = ({
                 disabled={isDeleting}
                 className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
               >
-                {isDeleting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                {isDeleting ? <CivilMiniLoader className="w-3.5 h-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
                 <span>Delete Permanently</span>
               </button>
             </div>
@@ -897,7 +898,7 @@ export const AdminStaffView: React.FC<AdminStaffViewProps> = ({
                   disabled={isAdding}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                 >
-                  {isAdding ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                  {isAdding ? <CivilMiniLoader className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                   <span>Create Account</span>
                 </button>
               </div>

@@ -16,9 +16,9 @@ import {
   Sparkles, 
   ShieldCheck, 
   AlertCircle, 
-  CheckCircle2, 
-  Loader2 
+  CheckCircle2 
 } from 'lucide-react';
+import { CivilMiniLoader } from './PortalLoader';
 
 interface StudentEditModalProps {
   student: StudentProfile | null;
@@ -226,7 +226,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
               )}
               {isUploadingPhoto && (
                 <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center text-white">
-                  <Loader2 className="w-6 h-6 animate-spin" />
+                  <CivilMiniLoader className="w-6 h-6 text-amber-300" />
                 </div>
               )}
             </div>
@@ -470,7 +470,7 @@ export const StudentEditModal: React.FC<StudentEditModalProps> = ({
             >
               {isSaving ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <CivilMiniLoader className="w-3.5 h-3.5" />
                   <span>Saving Changes...</span>
                 </>
               ) : (

@@ -9,6 +9,7 @@ import {
   EventJuryCriterion
 } from '../../types';
 import { eventService } from '../../services/eventService';
+import { CivilMiniLoader } from '../common/PortalLoader';
 import {
   DEFAULT_TECH4TMRW_TIMELINE,
   DEFAULT_TECH4TMRW_TIMELINE_NOTE,
@@ -28,7 +29,6 @@ import {
   Upload,
   CheckCircle2,
   AlertTriangle,
-  RefreshCw,
   FileText,
   Monitor,
   Smartphone,
@@ -1994,7 +1994,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
             <div className="text-[11px] text-slate-500 font-medium">
               {saveStepLabel ? (
                 <span className="text-blue-700 font-bold flex items-center gap-1.5">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <CivilMiniLoader className="w-3.5 h-3.5" />
                   {saveStepLabel}
                 </span>
               ) : (
@@ -2018,7 +2018,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               >
                 {isSaving ? (
                   <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <CivilMiniLoader className="w-3.5 h-3.5" />
                     <span>Saving...</span>
                   </>
                 ) : (

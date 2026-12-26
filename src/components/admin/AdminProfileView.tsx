@@ -16,9 +16,9 @@ import {
   User,
   ExternalLink,
   Sparkles,
-  RefreshCw,
   KeyRound
 } from 'lucide-react';
+import { CivilMiniLoader } from '../common/PortalLoader';
 import { cloudinaryService } from '../../services/cloudinaryService';
 import { storageService } from '../../services/storageService';
 import { initializeFirebase } from '../../services/firebaseConfig';
@@ -263,7 +263,7 @@ export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
 
           {isUploading && (
             <div className="absolute inset-0 bg-blue-900/60 rounded-full flex flex-col items-center justify-center text-white text-xs font-semibold backdrop-blur-xs">
-              <RefreshCw className="w-5 h-5 animate-spin mb-1" />
+              <CivilMiniLoader className="w-5 h-5 mb-1" />
               <span>Saving...</span>
             </div>
           )}
@@ -530,7 +530,7 @@ export const AdminProfileView: React.FC<AdminProfileViewProps> = ({
                   disabled={isSavingDetails}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
                 >
-                  {isSavingDetails ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                  {isSavingDetails ? <CivilMiniLoader className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
                   <span>Save Changes</span>
                 </button>
               </div>

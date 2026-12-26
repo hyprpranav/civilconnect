@@ -27,6 +27,7 @@ import {
 import { TeamFormation, TeamMember, StudentProfile, UserAccount, Department, TeamProposalRequest } from '../../types';
 import { storageService } from '../../services/storageService';
 import { teamService } from '../../services/teamService';
+import { CivilMiniLoader } from './PortalLoader';
 
 interface TeamsManagerViewProps {
   currentUser: UserAccount;
@@ -960,7 +961,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
                         className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
                       >
                         {proposalActionLoading === proposal.id ? (
-                          <Clock className="w-3.5 h-3.5 animate-spin" />
+                          <CivilMiniLoader className="w-3.5 h-3.5" />
                         ) : (
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         )}
@@ -1709,7 +1710,7 @@ export const TeamsManagerView: React.FC<TeamsManagerViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 {proposalActionLoading === rejectingProposal.id ? (
-                  <Clock className="w-3.5 h-3.5 animate-spin" />
+                  <CivilMiniLoader className="w-3.5 h-3.5" />
                 ) : (
                   <X className="w-3.5 h-3.5" />
                 )}

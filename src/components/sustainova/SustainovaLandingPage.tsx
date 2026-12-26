@@ -12,11 +12,11 @@ import {
   Mail,
   Phone,
   ExternalLink,
-  RefreshCw,
   Award,
   FileText,
   Globe
 } from 'lucide-react';
+import { PortalLoader } from '../common/PortalLoader';
 import { StudentProfile, EventItem, EventRegistration } from '../../types';
 import { storageService } from '../../services/storageService';
 import {
@@ -93,12 +93,12 @@ export const SustainovaLandingPage: React.FC<SustainovaLandingPageProps> = ({
   // Loading state for dynamic /events/:slug routes
   if (isLoadingEvent) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FBF9F5] p-6">
-        <div className="bg-white rounded-3xl p-8 border border-emerald-200 shadow-lg text-center space-y-3 max-w-sm w-full">
-          <RefreshCw className="w-8 h-8 text-emerald-600 animate-spin mx-auto" />
-          <p className="text-sm font-bold text-stone-800">Loading Event Portal...</p>
-        </div>
-      </div>
+      <PortalLoader
+        size="md"
+        fullScreen={true}
+        message="Connecting to Civil Connect Server..."
+        subMessage="Loading event portal & live registration status..."
+      />
     );
   }
 

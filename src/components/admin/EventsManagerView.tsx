@@ -17,6 +17,7 @@ import {
 import { authService } from '../../services/authService';
 import { EventsLibraryView } from './EventsLibraryView';
 import { EventFormModal } from './EventFormModal';
+import { CivilMiniLoader } from '../common/PortalLoader';
 import {
   Calendar,
   Clock,
@@ -34,7 +35,6 @@ import {
   FileSpreadsheet,
   Trash2,
   ExternalLink,
-  RefreshCw,
   Sparkles,
   ShieldAlert,
   KeyRound,
@@ -1788,7 +1788,7 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                 >
                   {isDeletingRegs ? (
                     <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <CivilMiniLoader className="w-3.5 h-3.5" />
                       <span>Deleting from Firebase...</span>
                     </>
                   ) : (
@@ -1969,7 +1969,7 @@ export const EventsManagerView: React.FC<EventsManagerViewProps> = ({
                   >
                     {isDeletingEvent ? (
                       <>
-                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <CivilMiniLoader className="w-3.5 h-3.5" />
                         <span>Deleting Forever...</span>
                       </>
                     ) : (

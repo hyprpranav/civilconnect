@@ -10,9 +10,9 @@ import {
   Phone,
   ChevronRight,
   X,
-  RefreshCw,
   HelpCircle
 } from 'lucide-react';
+import { CivilMiniLoader } from '../common/PortalLoader';
 import confetti from 'canvas-confetti';
 import { StudentProfile, EventItem, EventRegistration } from '../../types';
 import { eventService, formatDisplayTimestamp } from '../../services/eventService';
@@ -255,10 +255,10 @@ export const EventRegistrationModal: React.FC<EventRegistrationModalProps> = ({
                     disabled={isSearching || isLoadingStudents}
                     className="w-full sm:w-auto min-h-[52px] px-6 py-3.5 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white text-sm sm:text-base font-extrabold rounded-2xl shadow-md transition-all shrink-0 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                   >
-                    {isSearching ? (
+                    {isSearching || isLoadingStudents ? (
                       <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Searching...</span>
+                        <CivilMiniLoader className="w-4 h-4" />
+                        <span>{isLoadingStudents ? 'Connecting...' : 'Searching...'}</span>
                       </>
                     ) : (
                       <>

@@ -26,6 +26,7 @@ import { storageService } from '../../services/storageService';
 import { TeamFormation, StudentProfile, TeamProposalRequest } from '../../types';
 import { TeamDetailsModal } from '../common/TeamDetailsModal';
 import { CreateTeamProposalModal } from './CreateTeamProposalModal';
+import { PortalLoader } from '../common/PortalLoader';
 
 interface StudentTeamsTabProps {
   currentStudent: StudentProfile;
@@ -441,7 +442,12 @@ export const StudentTeamsTab: React.FC<StudentTeamsTabProps> = ({ currentStudent
             </div>
           </div>
         ) : (
-          <div className="text-center py-6 text-slate-400 text-xs">Loading analytics...</div>
+          <PortalLoader
+            size="sm"
+            fullScreen={false}
+            message="Connecting to Civil Connect Server..."
+            subMessage="Loading cohort skill analytics..."
+          />
         )}
       </div>
 
